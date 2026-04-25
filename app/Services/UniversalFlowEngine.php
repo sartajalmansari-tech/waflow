@@ -4,16 +4,14 @@ namespace App\Services;
 
 use App\Models\FlowExecution;
 use App\Models\FlowNode;
-use App\Models\FlowEdge;          // ✅ ADD THIS
-use App\Services\WhatsAppService; // ✅ ADD THIS
-use Illuminate\Support\Facades\Http;
+use App\Models\FlowEdge;
+use App\Services\WhatsAppService;
 
 class UniversalFlowEngine
 {
     public function run($executionId, $input = null)
     {
         $execution = FlowExecution::find($executionId);
-
         if (!$execution) return;
 
         $node = FlowNode::find($execution->current_node_id);
@@ -27,15 +25,23 @@ class UniversalFlowEngine
 
             \Log::info("Running node: " . $node->type);
 
+            // 👉 DEFAULT next node
+            $nextNode = null;
+
             switch ($node->type) {
 
                 case 'message':
                     app(WhatsAppService::class)
-                        ->sendText($execution->contact_phone, $node->config['text']);
+                        ->sendText(
+                            $execution->contact_phone,
+                            $this->parseVariables($node->config['text'], $context)
+                        );
+
+                    $nextNode = $node->next_node_id;
                     break;
 
                 case 'input':
-                    // wait for next message
+                    // stop flow and wait for next user reply
                     $execution->update([
                         'current_node_id' => $node->id,
                         'context' => $context
@@ -48,37 +54,39 @@ class UniversalFlowEngine
                     foreach ($edges as $edge) {
                         $value = $context[$edge->field] ?? null;
 
-                        if ($value == $edge->value) {
-                            $node = FlowNode::find($edge->to_node_id);
-                            break; // ✅ FIXED
+                        if ($value == strtolower($edge->value)) {
+                            $nextNode = $edge->to_node_id;
+                            break;
                         }
                     }
 
-                    continue; // go to next loop iteration
+                    if (!$nextNode) {
+                        \Log::warning("No condition matched");
+                        return;
+                    }
+
+                    break;
+
+                default:
+                    return;
             }
 
-            if (!$node->next_node_id) {
+            // 👉 END FLOW
+            if (!$nextNode) {
                 $execution->update(['status' => 'completed']);
                 return;
             }
 
-            $node = FlowNode::find($node->next_node_id);
+            // 👉 MOVE TO NEXT NODE
+            $execution->update([
+                'current_node_id' => $nextNode,
+                'context' => $context
+            ]);
+
+            $node = FlowNode::find($nextNode);
         }
     }
 
-    private function sendWhatsApp($phone, $message)
-    {
-        $url = "https://graph.facebook.com/v25.0/" . env('WA_PHONE_ID') . "/messages";
-
-        Http::withToken(env('WA_TOKEN'))->post($url, [
-            "messaging_product" => "whatsapp",
-            "to" => $phone,
-            "type" => "text",
-            "text" => [
-                "body" => $message
-            ]
-        ]);
-    }
     private function parseVariables($text, $context)
     {
         foreach ($context as $key => $value) {
