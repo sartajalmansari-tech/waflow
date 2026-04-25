@@ -8,41 +8,53 @@ class WhatsAppService
 {
     public function sendText($to, $text)
     {
-        return Http::withToken(env('WA_TOKEN'))->post(
-            "https://graph.facebook.com/v25.0/".env('WA_PHONE_ID')."/messages",
+        $response = Http::withToken(env('WA_TOKEN'))->post(
+            'https://graph.facebook.com/v25.0/' . env('WA_PHONE_ID') . '/messages',
             [
-                "messaging_product" => "whatsapp",
-                "to" => $to,
-                "type" => "text",
-                "text" => ["body" => $text]
+                'messaging_product' => 'whatsapp',
+                'to' => $to,
+                'type' => 'text',
+                'text' => ['body' => $text],
             ]
         );
-        \Log::info('WA RESPONSE:', $response->json());
+
+        \Log::info('WA sendText response', [
+            'status' => $response->status(),
+            'body' => $response->json(),
+        ]);
+
+        return $response;
     }
 
     public function sendTemplate($to, $template, $params = [])
     {
-        return Http::withToken(env('WA_TOKEN'))->post(
-            "https://graph.facebook.com/v25.0/".env('WA_PHONE_ID')."/messages",
+        $response = Http::withToken(env('WA_TOKEN'))->post(
+            'https://graph.facebook.com/v25.0/' . env('WA_PHONE_ID') . '/messages',
             [
-                "messaging_product" => "whatsapp",
-                "to" => $to,
-                "type" => "template",
-                "template" => [
-                    "name" => $template,
-                    "language" => ["code" => "en"],
-                    "components" => [
+                'messaging_product' => 'whatsapp',
+                'to' => $to,
+                'type' => 'template',
+                'template' => [
+                    'name' => $template,
+                    'language' => ['code' => 'en'],
+                    'components' => [
                         [
-                            "type" => "body",
-                            "parameters" => collect($params)->map(fn($p)=>[
-                                "type"=>"text",
-                                "text"=>$p
-                            ])->toArray()
-                        ]
-                    ]
-                ]
+                            'type' => 'body',
+                            'parameters' => collect($params)->map(fn ($param) => [
+                                'type' => 'text',
+                                'text' => $param,
+                            ])->toArray(),
+                        ],
+                    ],
+                ],
             ]
         );
-        \Log::info('WA RESPONSE:', $response->json());
+
+        \Log::info('WA sendTemplate response', [
+            'status' => $response->status(),
+            'body' => $response->json(),
+        ]);
+
+        return $response;
     }
 }

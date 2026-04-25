@@ -3,52 +3,92 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Flow;
 use App\Models\FlowExecution;
+use App\Models\FlowNode;
+use App\Models\MessageLog;
+use App\Services\UniversalFlowEngine;
 use Illuminate\Http\Request;
 
 class WebhookController extends Controller
 {
     public function receive(Request $request)
     {
-        $entry = $request->input('entry')[0]['changes'][0]['value']['messages'][0] ?? null;
+        $entry = data_get($request->all(), 'entry.0.changes.0.value.messages.0');
+        if (!$entry) {
+            return response()->json(['status' => 'no message']);
+        }
 
-        if (!$entry) return response()->json(['status' => 'no message']);
+        $phone = (string) data_get($entry, 'from', '');
+        $message = trim((string) (
+            data_get($entry, 'text.body')
+            ?? data_get($entry, 'button.text')
+            ?? data_get($entry, 'interactive.button_reply.title')
+            ?? data_get($entry, 'interactive.list_reply.title')
+            ?? ''
+        ));
 
-        $phone = $entry['from'];
-        $message = $entry['text']['body'] ?? '';
+        if ($phone === '') {
+            return response()->json(['status' => 'no phone']);
+        }
 
-        // Save log
-        \App\Models\MessageLog::create([
+        MessageLog::create([
             'tenant_id' => 1,
             'phone' => $phone,
             'message' => $message,
-            'direction' => 'inbound'
+            'direction' => 'inbound',
         ]);
 
-        $execution = \App\Models\FlowExecution::where('contact_phone', $phone)
+        $execution = FlowExecution::where('contact_phone', $phone)
             ->where('status', 'running')
             ->latest()
             ->first();
-        // ✅ ADD THIS BLOCK HERE
-        if (!$execution) {
-            $startNode = \App\Models\FlowNode::where('type', 'start')->first();
 
-            $execution = \App\Models\FlowExecution::create([
-                'flow_id' => $startNode->flow_id, // ✅ ADD THIS
+        $isNewExecution = false;
+
+        if (!$execution) {
+            $flow = Flow::where('tenant_id', 1)
+                ->where('is_active', true)
+                ->latest('id')
+                ->first();
+
+            if (!$flow) {
+                \Log::warning('No active flow found for inbound WhatsApp message', ['phone' => $phone]);
+                return response()->json(['status' => 'no active flow']);
+            }
+
+            $startNode = FlowNode::where('flow_id', $flow->id)
+                ->where('type', 'start')
+                ->first();
+
+            if (!$startNode) {
+                \Log::warning('No start node found for active flow', [
+                    'phone' => $phone,
+                    'flow_id' => $flow->id,
+                ]);
+                return response()->json(['status' => 'no start node']);
+            }
+
+            $execution = FlowExecution::create([
+                'flow_id' => $flow->id,
                 'tenant_id' => 1,
                 'contact_phone' => $phone,
                 'current_node_id' => $startNode->id,
                 'status' => 'running',
-                'context' => []
+                'context' => [],
             ]);
+
+            $isNewExecution = true;
         }
-        if ($execution) {
-            app(\App\Services\UniversalFlowEngine::class)
-                ->run($execution->id, $message);
-        }
+
+        app(UniversalFlowEngine::class)->run(
+            $execution->id,
+            $isNewExecution ? null : ($message !== '' ? $message : null)
+        );
 
         return response()->json(['status' => 'received']);
     }
+
     public function verify(Request $request)
     {
         if ($request->get('hub_verify_token') === env('WA_VERIFY_TOKEN')) {

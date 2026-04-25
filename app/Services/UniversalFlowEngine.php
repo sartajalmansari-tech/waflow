@@ -2,107 +2,178 @@
 
 namespace App\Services;
 
+use App\Models\FlowEdge;
 use App\Models\FlowExecution;
 use App\Models\FlowNode;
-use App\Models\FlowEdge;
-use App\Services\WhatsAppService;
 
 class UniversalFlowEngine
 {
-    public function run($executionId, $input = null)
+    public function run($executionId, $input = null): void
     {
         $execution = FlowExecution::find($executionId);
-        if (!$execution) return;
-
-        $node = FlowNode::find($execution->current_node_id);
-        $context = $execution->context ?? [];
-
-        if ($input) {
-            $context['reply'] = strtolower($input);
+        if (!$execution) {
+            return;
         }
 
+        $node = FlowNode::find($execution->current_node_id);
+        if (!$node) {
+            $execution->update(['status' => 'completed']);
+            return;
+        }
+
+        $context = is_array($execution->context) ? $execution->context : [];
+        $normalizedInput = $this->normalizeInput($input);
+
+        // Consume inbound input only if execution was waiting on an input node.
+        $canConsumeInput = $normalizedInput !== null && $node->type === 'input';
+        $inputConsumed = false;
+
         while ($node) {
+            \Log::info('Running node', [
+                'execution_id' => $execution->id,
+                'node_id' => $node->id,
+                'type' => $node->type,
+            ]);
 
-            \Log::info("Running node: " . $node->type);
-
-            // 👉 DEFAULT next node
             $nextNode = null;
 
             switch ($node->type) {
+                case 'start':
+                    $nextNode = $node->next_node_id;
+                    break;
 
                 case 'message':
-                    app(WhatsAppService::class)
-                        ->sendText(
+                    $text = (string) data_get($node->config, 'text', '');
+
+                    if ($text !== '') {
+                        app(WhatsAppService::class)->sendText(
                             $execution->contact_phone,
-                            $this->parseVariables($node->config['text'], $context)
+                            $this->parseVariables($text, $context)
                         );
+                    }
 
                     $nextNode = $node->next_node_id;
                     break;
 
                 case 'input':
-                    // stop flow and wait for next user reply
-                    $execution->update([
-                        'current_node_id' => $node->id,
-                        'context' => $context
-                    ]);
-                    return;
+                    if (!$canConsumeInput || $inputConsumed) {
+                        // Wait for next user reply.
+                        $execution->update([
+                            'current_node_id' => $node->id,
+                            'context' => $context,
+                            'status' => 'running',
+                        ]);
+                        return;
+                    }
+
+                    $key = (string) data_get($node->config, 'key', 'reply');
+                    $context[$key] = $normalizedInput;
+                    $context['reply'] = $normalizedInput;
+                    $inputConsumed = true;
+                    $nextNode = $node->next_node_id;
+                    break;
 
                 case 'condition':
-                    $edges = FlowEdge::where('from_node_id', $node->id)->get();
+                    $edges = FlowEdge::where('from_node_id', $node->id)
+                        ->orderBy('id')
+                        ->get();
 
                     foreach ($edges as $edge) {
-                        $value = $context[$edge->field] ?? null;
-
-                        if ($value == strtolower($edge->value)) {
+                        if ($this->matchesCondition($edge, $context)) {
                             $nextNode = $edge->to_node_id;
                             break;
                         }
                     }
 
                     if (!$nextNode) {
-                        \Log::warning("No condition matched");
+                        \Log::warning('No condition matched', [
+                            'execution_id' => $execution->id,
+                            'node_id' => $node->id,
+                            'context' => $context,
+                        ]);
+
+                        $execution->update([
+                            'current_node_id' => $node->id,
+                            'context' => $context,
+                            'status' => 'running',
+                        ]);
                         return;
                     }
 
                     break;
 
                 default:
+                    \Log::warning('Unknown node type', [
+                        'execution_id' => $execution->id,
+                        'node_id' => $node->id,
+                        'type' => $node->type,
+                    ]);
+
+                    $execution->update([
+                        'current_node_id' => $node->id,
+                        'context' => $context,
+                        'status' => 'running',
+                    ]);
                     return;
             }
 
-            // 👉 END FLOW
             if (!$nextNode) {
-                $execution->update(['status' => 'completed']);
+                $execution->update([
+                    'current_node_id' => $node->id,
+                    'context' => $context,
+                    'status' => 'completed',
+                ]);
                 return;
             }
 
-            // 👉 MOVE TO NEXT NODE
             $execution->update([
                 'current_node_id' => $nextNode,
-                'context' => $context
+                'context' => $context,
+                'status' => 'running',
             ]);
 
             $node = FlowNode::find($nextNode);
         }
     }
 
-    private function parseVariables($text, $context)
+    private function normalizeInput($input): ?string
     {
-        foreach ($context as $key => $value) {
-            $text = str_replace("{{" . $key . "}}", $value, $text);
+        if ($input === null) {
+            return null;
         }
-        return $text;
+
+        $value = strtolower(trim((string) $input));
+
+        return $value === '' ? null : $value;
     }
 
-    private function parsePayload($payload, $context)
+    private function matchesCondition(FlowEdge $edge, array $context): bool
     {
-        foreach ($payload as $key => $value) {
-            foreach ($context as $k => $v) {
-                $value = str_replace("{{" . $k . "}}", $v, $value);
+        $field = (string) ($edge->field ?: 'reply');
+        $actual = strtolower(trim((string) ($context[$field] ?? '')));
+        $expected = strtolower(trim((string) ($edge->value ?? '')));
+        $operator = strtolower(trim((string) ($edge->operator ?? '=')));
+
+        return match ($operator) {
+            '=', '==' => $actual === $expected,
+            '!=', '<>' => $actual !== $expected,
+            'contains' => $expected !== '' && str_contains($actual, $expected),
+            '>' => is_numeric($actual) && is_numeric($expected) && (float) $actual > (float) $expected,
+            '<' => is_numeric($actual) && is_numeric($expected) && (float) $actual < (float) $expected,
+            '>=' => is_numeric($actual) && is_numeric($expected) && (float) $actual >= (float) $expected,
+            '<=' => is_numeric($actual) && is_numeric($expected) && (float) $actual <= (float) $expected,
+            default => false,
+        };
+    }
+
+    private function parseVariables(string $text, array $context): string
+    {
+        foreach ($context as $key => $value) {
+            if (is_scalar($value) || $value === null) {
+                $text = str_replace('{{' . $key . '}}', (string) $value, $text);
             }
-            $payload[$key] = $value;
         }
-        return $payload;
+
+        return $text;
     }
 }
