@@ -50,11 +50,11 @@ class UniversalFlowEngine
 
                         if ($value == $edge->value) {
                             $node = FlowNode::find($edge->to_node_id);
-                            continue 2;
+                            break; // ✅ FIXED
                         }
                     }
 
-                    return; // no match
+                    continue; // go to next loop iteration
             }
 
             if (!$node->next_node_id) {
