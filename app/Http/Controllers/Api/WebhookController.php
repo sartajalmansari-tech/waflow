@@ -29,7 +29,18 @@ class WebhookController extends Controller
             ->where('status', 'running')
             ->latest()
             ->first();
+        // ✅ ADD THIS BLOCK HERE
+        if (!$execution) {
+            $startNode = \App\Models\FlowNode::where('type', 'start')->first();
 
+            $execution = \App\Models\FlowExecution::create([
+                'tenant_id' => 1,
+                'contact_phone' => $phone,
+                'current_node_id' => $startNode->id,
+                'status' => 'running',
+                'context' => []
+            ]);
+        }
         if ($execution) {
             app(\App\Services\UniversalFlowEngine::class)
                 ->run($execution->id, $message);

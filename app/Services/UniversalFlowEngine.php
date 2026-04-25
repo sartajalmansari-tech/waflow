@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\FlowExecution;
 use App\Models\FlowNode;
+use App\Models\FlowEdge;          // ✅ ADD THIS
+use App\Services\WhatsAppService; // ✅ ADD THIS
 use Illuminate\Support\Facades\Http;
 
 class UniversalFlowEngine
@@ -100,4 +102,5 @@ class UniversalFlowEngine
         }
         return $payload;
     }
+    
 }
