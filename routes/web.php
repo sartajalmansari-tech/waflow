@@ -17,7 +17,7 @@ Route::get('/test-flow', function () {
     $exec = \App\Models\FlowExecution::create([
         'flow_id' => $flow->id,
         'tenant_id' => 1,
-        'contact_phone' => '919999999999',
+        'contact_phone' => '91889827541',
         'current_node_id' => $start->id,
         'status' => 'running',
         'context' => []
