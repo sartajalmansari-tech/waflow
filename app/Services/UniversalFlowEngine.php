@@ -10,65 +10,60 @@ use Illuminate\Support\Facades\Http;
 
 class UniversalFlowEngine
 {
-    public function run($executionId, $incomingMessage = null)
+    public function run($executionId, $input = null)
     {
         $execution = FlowExecution::find($executionId);
+
         if (!$execution) return;
 
         $node = FlowNode::find($execution->current_node_id);
-        if (!$node) return;
-
         $context = $execution->context ?? [];
 
-        switch ($node->type) {
-
-            case 'message':
-                $text = $this->parseVariables($node->config['text'], $context);
-
-                $this->sendWhatsApp($execution->contact_phone, $text);
-
-                $execution->current_node_id = $node->next_node_id;
-                $execution->save();
-                break;
-
-            case 'input':
-                if ($incomingMessage) {
-                    $context[$node->config['key']] = $incomingMessage;
-
-                    $execution->context = $context;
-                    $execution->current_node_id = $node->next_node_id;
-                    $execution->save();
-                } else {
-                    return;
-                }
-                break;
-
-            case 'condition':
-                $value = $context[$node->config['key']] ?? null;
-
-                if ($value == $node->config['value']) {
-                    $execution->current_node_id = $node->config['true_node'];
-                } else {
-                    $execution->current_node_id = $node->config['false_node'];
-                }
-
-                $execution->save();
-                break;
-
-            case 'api':
-                $url = $node->config['url'];
-                $method = $node->config['method'] ?? 'POST';
-
-                $payload = $this->parsePayload($node->config['body'], $context);
-
-                Http::$method($url, $payload);
-
-                $execution->current_node_id = $node->next_node_id;
-                $execution->save();
-                break;
+        if ($input) {
+            $context['reply'] = strtolower($input);
         }
 
-        $this->run($execution->id);
+        while ($node) {
+
+            \Log::info("Running node: " . $node->type);
+
+            switch ($node->type) {
+
+                case 'message':
+                    app(WhatsAppService::class)
+                        ->sendText($execution->contact_phone, $node->config['text']);
+                    break;
+
+                case 'input':
+                    // wait for next message
+                    $execution->update([
+                        'current_node_id' => $node->id,
+                        'context' => $context
+                    ]);
+                    return;
+
+                case 'condition':
+                    $edges = FlowEdge::where('from_node_id', $node->id)->get();
+
+                    foreach ($edges as $edge) {
+                        $value = $context[$edge->field] ?? null;
+
+                        if ($value == $edge->value) {
+                            $node = FlowNode::find($edge->to_node_id);
+                            continue 2;
+                        }
+                    }
+
+                    return; // no match
+            }
+
+            if (!$node->next_node_id) {
+                $execution->update(['status' => 'completed']);
+                return;
+            }
+
+            $node = FlowNode::find($node->next_node_id);
+        }
     }
 
     private function sendWhatsApp($phone, $message)
@@ -102,5 +97,4 @@ class UniversalFlowEngine
         }
         return $payload;
     }
-    
 }
