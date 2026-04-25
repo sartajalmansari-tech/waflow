@@ -17,6 +17,7 @@ class WhatsAppService
                 "text" => ["body" => $text]
             ]
         );
+        \Log::info('WA RESPONSE:', $response->json());
     }
 
     public function sendTemplate($to, $template, $params = [])
@@ -42,5 +43,6 @@ class WhatsAppService
                 ]
             ]
         );
+        \Log::info('WA RESPONSE:', $response->json());
     }
 }
