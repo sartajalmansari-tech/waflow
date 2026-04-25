@@ -34,6 +34,7 @@ class WebhookController extends Controller
             $startNode = \App\Models\FlowNode::where('type', 'start')->first();
 
             $execution = \App\Models\FlowExecution::create([
+                'flow_id' => $startNode->flow_id, // ✅ ADD THIS
                 'tenant_id' => 1,
                 'contact_phone' => $phone,
                 'current_node_id' => $startNode->id,

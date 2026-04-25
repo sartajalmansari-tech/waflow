@@ -14,6 +14,9 @@ class FlowExecution extends Model
         'context',
         'status',
     ];
+    protected $casts = [
+        'context' => 'array'
+    ];
 
 
 }
