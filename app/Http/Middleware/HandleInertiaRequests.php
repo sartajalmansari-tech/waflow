@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\Flow;
 use App\Models\Tenant;
 use App\Models\WhatsAppTemplate;
+use App\Support\RolePermissions;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -22,6 +23,7 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $tenant = $request->attributes->get('tenant');
+        $user = $request->user();
 
         $tenantData = null;
         $counts = [
@@ -35,6 +37,11 @@ class HandleInertiaRequests extends Middleware
             $tenantData = [
                 'id' => $tenant->id,
                 'name' => $tenant->name,
+                'slug' => $tenant->slug,
+                'status' => $tenant->status,
+                'plan' => $tenant->plan,
+                'timezone' => $tenant->timezone,
+                'monthly_message_limit' => $tenant->monthly_message_limit,
             ];
 
             $counts = [
@@ -47,13 +54,31 @@ class HandleInertiaRequests extends Middleware
             ];
         }
 
+        $permissions = $user ? RolePermissions::forRole($user->role) : [];
+
         return array_merge(parent::share($request), [
             'appName' => config('app.name'),
+            'auth' => [
+                'user' => $user ? [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'role' => $user->role,
+                    'tenant_id' => $user->tenant_id,
+                    'is_platform_admin' => $user->isPlatformAdmin(),
+                ] : null,
+                'permissions' => $permissions,
+                'roles' => RolePermissions::ROLES,
+            ],
             'tenant' => $tenantData,
-            'tenants' => Tenant::orderBy('name')
-                ->get(['id', 'name'])
-                ->toArray(),
+            'tenants' => $user?->isPlatformAdmin()
+                ? Tenant::orderBy('name')->get(['id', 'name'])->toArray()
+                : ($tenantData ? [['id' => $tenantData['id'], 'name' => $tenantData['name']]] : []),
             'counts' => $counts,
+            'flash' => [
+                'success' => $request->session()->get('success'),
+                'api_key' => $request->session()->get('api_key'),
+            ],
         ]);
     }
 }

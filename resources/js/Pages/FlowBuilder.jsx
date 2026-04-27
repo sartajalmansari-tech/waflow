@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import AppLayout from '../Layouts/AppLayout';
 import ReactFlow, {
   addEdge,
@@ -220,6 +220,11 @@ function FlowNodeCard({ data, selected }) {
 }
 
 function BuilderCanvas({ initialFlow }) {
+  const { props } = usePage();
+  const permissions = props.auth?.permissions || [];
+  const canManage =
+    permissions.includes('*') || permissions.includes('flows.manage');
+
   const [flowId, setFlowId] = useState(initialFlow?.id ?? null);
   const [flowName, setFlowName] = useState(initialFlow?.name ?? 'New Flow');
   const [saveMessage, setSaveMessage] = useState('');
@@ -371,6 +376,11 @@ function BuilderCanvas({ initialFlow }) {
   };
 
   const saveFlow = async () => {
+    if (!canManage) {
+      setSaveMessage('You do not have permission to save this flow.');
+      return;
+    }
+
     setIsSaving(true);
     setSaveMessage('');
 
@@ -478,9 +488,9 @@ function BuilderCanvas({ initialFlow }) {
             type="button"
             className="builder-save"
             onClick={saveFlow}
-            disabled={isSaving}
+            disabled={isSaving || !canManage}
           >
-            {isSaving ? 'Saving...' : 'Save Flow'}
+            {isSaving ? 'Saving...' : canManage ? 'Save Flow' : 'Read Only'}
           </button>
           {saveMessage && <p className="builder-save-message">{saveMessage}</p>}
         </div>
@@ -703,7 +713,7 @@ function BuilderCanvas({ initialFlow }) {
           </div>
         )}
 
-        {(selectedNode || selectedEdge) && (
+        {canManage && (selectedNode || selectedEdge) && (
           <button type="button" className="builder-delete" onClick={deleteSelection}>
             Delete Selected
           </button>

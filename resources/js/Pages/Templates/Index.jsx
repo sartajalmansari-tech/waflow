@@ -1,8 +1,15 @@
 import React from 'react';
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import AppLayout from '../../Layouts/AppLayout';
 
+function can(props, permission) {
+  const permissions = props.auth?.permissions || [];
+  return permissions.includes('*') || permissions.includes(permission);
+}
+
 export default function TemplatesIndex({ templates }) {
+  const { props } = usePage();
+  const canManage = can(props, 'templates.manage');
   const form = useForm({
     name: '',
     language: 'en',
@@ -31,6 +38,7 @@ export default function TemplatesIndex({ templates }) {
     <AppLayout title="Template Manager" subtitle="WhatsApp templates, approval, and sync">
       <Head title="Template Manager" />
 
+      {canManage && (
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <form onSubmit={createTemplate} className="grid gap-3 md:grid-cols-2">
           <input
@@ -73,6 +81,7 @@ export default function TemplatesIndex({ templates }) {
           </div>
         </form>
       </div>
+      )}
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="min-w-full divide-y divide-slate-200 text-sm">
@@ -102,22 +111,24 @@ export default function TemplatesIndex({ templates }) {
                   </span>
                 </td>
                 <td className="px-4 py-3">
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => syncTemplate(template.id)}
-                      className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                    >
-                      Approve / Sync
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteTemplate(template.id)}
-                      className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
-                    >
-                      Delete
-                    </button>
-                  </div>
+                  {canManage && (
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => syncTemplate(template.id)}
+                        className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                      >
+                        Approve / Sync
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteTemplate(template.id)}
+                        className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}

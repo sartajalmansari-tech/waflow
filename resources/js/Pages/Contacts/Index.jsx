@@ -1,8 +1,15 @@
 import React, { useEffect, useMemo } from 'react';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import AppLayout from '../../Layouts/AppLayout';
 
+function can(props, permission) {
+  const permissions = props.auth?.permissions || [];
+  return permissions.includes('*') || permissions.includes(permission);
+}
+
 export default function ContactsIndex({ contacts, tags, selectedContactId, history }) {
+  const { props } = usePage();
+  const canManage = can(props, 'contacts.manage');
   const selectedContact = useMemo(
     () => (contacts || []).find((contact) => contact.id === selectedContactId) || null,
     [contacts, selectedContactId]
@@ -77,6 +84,7 @@ export default function ContactsIndex({ contacts, tags, selectedContactId, histo
 
       <div className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
         <section className="space-y-4">
+          {canManage && (
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
               Add Contact
@@ -102,7 +110,9 @@ export default function ContactsIndex({ contacts, tags, selectedContactId, histo
               </button>
             </form>
           </div>
+          )}
 
+          {canManage && (
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
               Create Tag
@@ -128,6 +138,7 @@ export default function ContactsIndex({ contacts, tags, selectedContactId, histo
               </button>
             </form>
           </div>
+          )}
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700">
@@ -161,7 +172,7 @@ export default function ContactsIndex({ contacts, tags, selectedContactId, histo
               <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
                 Contact Profile
               </h2>
-              {selectedContact && (
+              {selectedContact && canManage && (
                 <button
                   type="button"
                   onClick={() => deleteContact(selectedContact.id)}
@@ -176,7 +187,7 @@ export default function ContactsIndex({ contacts, tags, selectedContactId, histo
               <p className="text-sm text-slate-500">Select a contact from left panel.</p>
             )}
 
-            {selectedContact && (
+            {selectedContact && canManage && (
               <form onSubmit={updateContact} className="space-y-3">
                 <input
                   value={updateForm.data.name}
@@ -229,6 +240,25 @@ export default function ContactsIndex({ contacts, tags, selectedContactId, histo
                   Save Contact
                 </button>
               </form>
+            )}
+
+            {selectedContact && !canManage && (
+              <div className="space-y-3 text-sm">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Name
+                  </div>
+                  <div className="mt-1 font-medium text-slate-900">
+                    {selectedContact.name || 'Unnamed Contact'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Phone
+                  </div>
+                  <div className="mt-1 text-slate-700">{selectedContact.phone}</div>
+                </div>
+              </div>
             )}
           </div>
 

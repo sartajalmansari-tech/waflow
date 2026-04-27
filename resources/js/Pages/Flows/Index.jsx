@@ -1,8 +1,15 @@
 import React from 'react';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import AppLayout from '../../Layouts/AppLayout';
 
+function can(props, permission) {
+  const permissions = props.auth?.permissions || [];
+  return permissions.includes('*') || permissions.includes(permission);
+}
+
 export default function FlowsIndex({ flows }) {
+  const { props } = usePage();
+  const canManage = can(props, 'flows.manage');
   const form = useForm({ name: '' });
 
   const createFlow = (event) => {
@@ -22,6 +29,7 @@ export default function FlowsIndex({ flows }) {
     <AppLayout title="Flow List" subtitle="Create, edit, and manage automation flows">
       <Head title="Flows" />
 
+      {canManage && (
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <form onSubmit={createFlow} className="flex flex-wrap items-center gap-3">
           <input
@@ -40,6 +48,7 @@ export default function FlowsIndex({ flows }) {
           </button>
         </form>
       </div>
+      )}
 
       <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="min-w-full divide-y divide-slate-200 text-sm">
@@ -75,13 +84,15 @@ export default function FlowsIndex({ flows }) {
                     >
                       Edit
                     </Link>
-                    <button
-                      type="button"
-                      onClick={() => deleteFlow(flow.id)}
-                      className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
-                    >
-                      Delete
-                    </button>
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => deleteFlow(flow.id)}
+                        className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

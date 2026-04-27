@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Contact;
 use App\Models\Conversation;
 use App\Models\ConversationMessage;
+use App\Models\MessageLog;
 use App\Models\Tenant;
 use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
@@ -57,6 +58,8 @@ class InboxController extends Controller
                 'id' => $message->id,
                 'direction' => $message->direction,
                 'message_type' => $message->message_type,
+                'delivery_status' => $message->delivery_status,
+                'delivery_error' => $message->delivery_error,
                 'body' => $message->body,
                 'created_at' => optional($message->created_at)->toDateTimeString(),
             ])->values(),
@@ -117,8 +120,11 @@ class InboxController extends Controller
             'phone' => $conversation->phone,
             'direction' => 'outbound',
             'message_type' => 'text',
+            'delivery_status' => 'queued',
             'body' => $data['body'],
-            'meta' => [],
+            'meta' => [
+                'source' => 'inbox',
+            ],
             'sent_at' => Carbon::now(),
         ]);
 
@@ -127,10 +133,29 @@ class InboxController extends Controller
             'last_message_at' => $message->created_at,
         ]);
 
-        try {
-            app(WhatsAppService::class)->sendText($conversation->phone, $message->body);
-        } catch (\Throwable $exception) {
-            report($exception);
+        MessageLog::create([
+            'tenant_id' => $tenant->id,
+            'phone' => $conversation->phone,
+            'message' => $message->body,
+            'direction' => 'outbound',
+        ]);
+
+        $result = app(WhatsAppService::class)->sendText($conversation->phone, $message->body, $tenant);
+
+        $message->update([
+            'provider_message_id' => $result['provider_message_id'] ?? null,
+            'delivery_status' => ($result['ok'] ?? false) ? 'sent' : 'failed',
+            'delivery_error' => ($result['ok'] ?? false) ? null : ($result['error'] ?? 'Unable to send WhatsApp message.'),
+            'meta' => array_merge($message->meta ?? [], [
+                'wa_status' => $result['status'] ?? null,
+                'wa_response' => $result['body'] ?? null,
+            ]),
+        ]);
+
+        if (!($result['ok'] ?? false)) {
+            return back()->withErrors([
+                'whatsapp' => $result['error'] ?? 'Unable to send WhatsApp message.',
+            ]);
         }
 
         return back();

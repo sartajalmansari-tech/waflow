@@ -28,6 +28,7 @@ class Contact extends Model
     public function tags(): BelongsToMany
     {
         return $this->belongsToMany(Tag::class, 'contact_tag')
+            ->withPivot('tenant_id')
             ->withTimestamps();
     }
 

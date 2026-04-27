@@ -1,12 +1,20 @@
 import React, { useMemo } from 'react';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import AppLayout from '../../Layouts/AppLayout';
+
+function can(props, permission) {
+  const permissions = props.auth?.permissions || [];
+  return permissions.includes('*') || permissions.includes(permission);
+}
 
 export default function InboxIndex({
   conversations,
   selectedConversationId,
   messages,
 }) {
+  const { props } = usePage();
+  const canManage = can(props, 'inbox.manage');
+
   const selectedConversation = useMemo(
     () =>
       (conversations || []).find((conversation) => conversation.id === selectedConversationId) ||
@@ -55,6 +63,7 @@ export default function InboxIndex({
 
       <div className="grid gap-5 xl:grid-cols-[360px_minmax(0,1fr)]">
         <section className="space-y-4">
+          {canManage && (
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
               Start Conversation
@@ -80,6 +89,7 @@ export default function InboxIndex({
               </button>
             </form>
           </div>
+          )}
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700">
@@ -130,7 +140,7 @@ export default function InboxIndex({
                   {selectedConversation?.phone || 'No active conversation'}
                 </p>
               </div>
-              {selectedConversation && (
+              {selectedConversation && canManage && (
                 <div className="flex gap-2">
                   <button
                     type="button"
@@ -162,7 +172,17 @@ export default function InboxIndex({
                 }`}
               >
                 <p>{message.body || '-'}</p>
-                <p className="mt-1 text-[11px] opacity-70">{message.created_at}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] opacity-70">
+                  <span>{message.created_at}</span>
+                  {message.direction === 'outbound' && message.delivery_status && (
+                    <span>{message.delivery_status}</span>
+                  )}
+                </div>
+                {message.delivery_error && (
+                  <p className="mt-1 text-[11px] text-rose-200">
+                    {message.delivery_error}
+                  </p>
+                )}
               </div>
             ))}
             {(!messages || messages.length === 0) && (
@@ -170,6 +190,7 @@ export default function InboxIndex({
             )}
           </div>
 
+          {canManage && (
           <form
             onSubmit={sendMessage}
             className="border-t border-slate-200 bg-white p-4"
@@ -191,6 +212,7 @@ export default function InboxIndex({
               </button>
             </div>
           </form>
+          )}
         </section>
       </div>
     </AppLayout>

@@ -24,6 +24,9 @@ class WebhookController extends Controller
         }
 
         $tenant = $this->tenant($request);
+        if (!$tenant) {
+            return response()->json(['message' => 'Tenant not resolved for WhatsApp webhook. Configure the tenant phone number ID.'], 422);
+        }
 
         $phone = (string) data_get($entry, 'from', '');
         $message = trim((string) (
@@ -76,6 +79,7 @@ class WebhookController extends Controller
             'phone' => $phone,
             'direction' => 'inbound',
             'message_type' => 'text',
+            'delivery_status' => 'received',
             'body' => $message,
             'meta' => [],
         ]);
@@ -145,7 +149,10 @@ class WebhookController extends Controller
 
     public function verify(Request $request)
     {
-        if ($request->get('hub_verify_token') === env('WA_VERIFY_TOKEN')) {
+        $verifyToken = (string) $request->get('hub_verify_token', '');
+        $tenant = Tenant::where('webhook_verify_token', $verifyToken)->first();
+
+        if ($tenant || ($verifyToken !== '' && $verifyToken === env('WA_VERIFY_TOKEN'))) {
             return response($request->get('hub_challenge'), 200);
         }
 

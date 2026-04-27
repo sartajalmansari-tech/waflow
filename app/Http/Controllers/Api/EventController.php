@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Event;
-use App\Models\Tenant;
 use App\Services\TriggerService;
 use Illuminate\Http\Request;
 
@@ -14,13 +13,8 @@ class EventController extends Controller
     {
         $tenant = $request->attributes->get('tenant');
 
-        $headerTenantKey = $request->header('X-API-KEY');
-        if ($headerTenantKey) {
-            $tenant = Tenant::where('api_key', $headerTenantKey)->first() ?: $tenant;
-        }
-
         if (!$tenant) {
-            return response()->json(['message' => 'Tenant not resolved'], 422);
+            return response()->json(['message' => 'Valid tenant API key is required.'], 401);
         }
 
         $data = $request->validate([

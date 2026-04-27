@@ -46,10 +46,20 @@ class UniversalFlowEngine
                     $text = (string) data_get($node->config, 'text', '');
 
                     if ($text !== '') {
-                        app(WhatsAppService::class)->sendText(
+                        $result = app(WhatsAppService::class)->sendText(
                             $execution->contact_phone,
-                            $this->parseVariables($text, $context)
+                            $this->parseVariables($text, $context),
+                            $execution->tenant
                         );
+
+                        if (!($result['ok'] ?? false)) {
+                            \Log::warning('Flow WhatsApp message failed', [
+                                'execution_id' => $execution->id,
+                                'tenant_id' => $execution->tenant_id,
+                                'node_id' => $node->id,
+                                'error' => $result['error'] ?? null,
+                            ]);
+                        }
                     }
 
                     $nextNode = $node->next_node_id;

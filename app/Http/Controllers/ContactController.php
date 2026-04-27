@@ -131,7 +131,7 @@ class ContactController extends Controller
                 ->pluck('id')
                 ->all();
 
-            $contact->tags()->sync($allowedTagIds);
+            $contact->tags()->sync($this->tagSyncPayload($allowedTagIds, $tenant->id));
         }
 
         return back();
@@ -163,7 +163,7 @@ class ContactController extends Controller
             ->pluck('id')
             ->all();
 
-        $contact->tags()->sync($allowedTagIds);
+        $contact->tags()->sync($this->tagSyncPayload($allowedTagIds, $tenant->id));
 
         return back();
     }
@@ -193,5 +193,16 @@ class ContactController extends Controller
     private function tenant(Request $request): Tenant
     {
         return $request->attributes->get('tenant');
+    }
+
+    /**
+     * @param array<int> $tagIds
+     * @return array<int, array{tenant_id: int}>
+     */
+    private function tagSyncPayload(array $tagIds, int $tenantId): array
+    {
+        return collect($tagIds)
+            ->mapWithKeys(fn (int $tagId) => [$tagId => ['tenant_id' => $tenantId]])
+            ->all();
     }
 }
