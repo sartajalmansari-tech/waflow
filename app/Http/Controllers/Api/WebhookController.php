@@ -3,10 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Contact;
+use App\Models\Conversation;
+use App\Models\ConversationMessage;
 use App\Models\Flow;
 use App\Models\FlowExecution;
 use App\Models\FlowNode;
 use App\Models\MessageLog;
+use App\Models\Tenant;
 use App\Services\UniversalFlowEngine;
 use Illuminate\Http\Request;
 
@@ -18,6 +22,8 @@ class WebhookController extends Controller
         if (!$entry) {
             return response()->json(['status' => 'no message']);
         }
+
+        $tenant = $this->tenant($request);
 
         $phone = (string) data_get($entry, 'from', '');
         $message = trim((string) (
@@ -33,13 +39,55 @@ class WebhookController extends Controller
         }
 
         MessageLog::create([
-            'tenant_id' => 1,
+            'tenant_id' => $tenant->id,
             'phone' => $phone,
             'message' => $message,
             'direction' => 'inbound',
         ]);
 
-        $execution = FlowExecution::where('contact_phone', $phone)
+        $contact = Contact::firstOrCreate(
+            [
+                'tenant_id' => $tenant->id,
+                'phone' => $phone,
+            ],
+            [
+                'name' => null,
+                'meta' => [],
+            ]
+        );
+
+        $conversation = Conversation::firstOrCreate(
+            [
+                'tenant_id' => $tenant->id,
+                'phone' => $phone,
+                'channel' => 'whatsapp',
+            ],
+            [
+                'contact_id' => $contact->id,
+                'status' => 'open',
+                'unread_count' => 0,
+            ]
+        );
+
+        ConversationMessage::create([
+            'tenant_id' => $tenant->id,
+            'conversation_id' => $conversation->id,
+            'contact_id' => $contact->id,
+            'phone' => $phone,
+            'direction' => 'inbound',
+            'message_type' => 'text',
+            'body' => $message,
+            'meta' => [],
+        ]);
+
+        $conversation->update([
+            'last_message_preview' => $message,
+            'last_message_at' => now(),
+            'unread_count' => (int) $conversation->unread_count + 1,
+        ]);
+
+        $execution = FlowExecution::where('tenant_id', $tenant->id)
+            ->where('contact_phone', $phone)
             ->where('status', 'running')
             ->latest()
             ->first();
@@ -47,13 +95,17 @@ class WebhookController extends Controller
         $isNewExecution = false;
 
         if (!$execution) {
-            $flow = Flow::where('tenant_id', 1)
+            $flow = Flow::where('tenant_id', $tenant->id)
                 ->where('is_active', true)
                 ->latest('id')
                 ->first();
 
             if (!$flow) {
-                \Log::warning('No active flow found for inbound WhatsApp message', ['phone' => $phone]);
+                \Log::warning('No active flow found for inbound WhatsApp message', [
+                    'tenant_id' => $tenant->id,
+                    'phone' => $phone,
+                ]);
+
                 return response()->json(['status' => 'no active flow']);
             }
 
@@ -63,15 +115,17 @@ class WebhookController extends Controller
 
             if (!$startNode) {
                 \Log::warning('No start node found for active flow', [
+                    'tenant_id' => $tenant->id,
                     'phone' => $phone,
                     'flow_id' => $flow->id,
                 ]);
+
                 return response()->json(['status' => 'no start node']);
             }
 
             $execution = FlowExecution::create([
                 'flow_id' => $flow->id,
-                'tenant_id' => 1,
+                'tenant_id' => $tenant->id,
                 'contact_phone' => $phone,
                 'current_node_id' => $startNode->id,
                 'status' => 'running',
@@ -96,5 +150,10 @@ class WebhookController extends Controller
         }
 
         return response('Invalid token', 403);
+    }
+
+    private function tenant(Request $request): Tenant
+    {
+        return $request->attributes->get('tenant');
     }
 }

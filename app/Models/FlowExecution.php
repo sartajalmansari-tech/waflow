@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class FlowExecution extends Model
 {
@@ -18,5 +19,14 @@ class FlowExecution extends Model
         'context' => 'array'
     ];
 
+    public function flow(): BelongsTo
+    {
+        return $this->belongsTo(Flow::class);
+    }
+
+    public function tenant(): BelongsTo
+    {
+        return $this->belongsTo(Tenant::class);
+    }
 
 }
