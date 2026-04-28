@@ -21,7 +21,7 @@ class FlowController extends Controller
         $flows = Flow::where('tenant_id', $tenant->id)
             ->latest('id')
             ->get()
-            ->map(fn (Flow $flow) => [
+            ->map(fn(Flow $flow) => [
                 'id' => $flow->id,
                 'name' => $flow->name,
                 'is_active' => (bool) $flow->is_active,
@@ -119,10 +119,26 @@ class FlowController extends Controller
             })
             ->all();
 
-        $edges = FlowEdge::where('flow_id', $flow->id)
+        $rawNodes = FlowNode::where('flow_id', $flow->id)
+            ->orderBy('id')
+            ->get();
+
+        $normalEdges = $rawNodes
+            ->filter(fn(FlowNode $node) => !empty($node->next_node_id))
+            ->map(fn(FlowNode $node) => [
+                'id' => 'n-' . $node->id . '-' . $node->next_node_id,
+                'source' => (string) $node->id,
+                'target' => (string) $node->next_node_id,
+                'field' => null,
+                'operator' => null,
+                'value' => null,
+            ])
+            ->values();
+
+        $conditionEdges = FlowEdge::where('flow_id', $flow->id)
             ->orderBy('id')
             ->get()
-            ->map(fn (FlowEdge $edge) => [
+            ->map(fn(FlowEdge $edge) => [
                 'id' => (string) $edge->id,
                 'source' => (string) $edge->from_node_id,
                 'target' => (string) $edge->to_node_id,
@@ -130,8 +146,9 @@ class FlowController extends Controller
                 'operator' => $edge->operator,
                 'value' => $edge->value,
             ])
-            ->values()
-            ->all();
+            ->values();
+
+        $edges = $normalEdges->merge($conditionEdges)->values()->all();
 
         return Inertia::render('FlowBuilder', [
             'initialFlow' => [
