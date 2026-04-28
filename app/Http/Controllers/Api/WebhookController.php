@@ -100,7 +100,7 @@ class WebhookController extends Controller
 
         if (!$execution) {
             $flow = Flow::where('tenant_id', $tenant->id)
-                ->where('is_active', true)
+                ->where('is_active', 1)
                 ->latest('id')
                 ->first();
 
