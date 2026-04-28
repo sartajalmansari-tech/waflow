@@ -25,7 +25,7 @@ class WebhookController extends Controller
 
         $tenant = $this->tenant($request);
         if (!$tenant) {
-            return response()->json(['message' => 'Tenant not resolved'], 422);
+            return response()->json(['message' => 'Tenant not resolved for WhatsApp webhook. Configure the tenant phone number ID.'], 422);
         }
 
         $phone = (string) data_get($entry, 'from', '');
@@ -41,12 +41,6 @@ class WebhookController extends Controller
             return response()->json(['status' => 'no phone']);
         }
 
-        // ✅ LOG INCOMING
-        \Log::info('Incoming message', [
-            'phone' => $phone,
-            'message' => $message
-        ]);
-
         MessageLog::create([
             'tenant_id' => $tenant->id,
             'phone' => $phone,
@@ -54,9 +48,47 @@ class WebhookController extends Controller
             'direction' => 'inbound',
         ]);
 
-        // =========================
-        // FLOW EXECUTION START LOGIC
-        // =========================
+        $contact = Contact::firstOrCreate(
+            [
+                'tenant_id' => $tenant->id,
+                'phone' => $phone,
+            ],
+            [
+                'name' => null,
+                'meta' => [],
+            ]
+        );
+
+        $conversation = Conversation::firstOrCreate(
+            [
+                'tenant_id' => $tenant->id,
+                'phone' => $phone,
+                'channel' => 'whatsapp',
+            ],
+            [
+                'contact_id' => $contact->id,
+                'status' => 'open',
+                'unread_count' => 0,
+            ]
+        );
+
+        ConversationMessage::create([
+            'tenant_id' => $tenant->id,
+            'conversation_id' => $conversation->id,
+            'contact_id' => $contact->id,
+            'phone' => $phone,
+            'direction' => 'inbound',
+            'message_type' => 'text',
+            'delivery_status' => 'received',
+            'body' => $message,
+            'meta' => [],
+        ]);
+
+        $conversation->update([
+            'last_message_preview' => $message,
+            'last_message_at' => now(),
+            'unread_count' => (int) $conversation->unread_count + 1,
+        ]);
 
         $execution = FlowExecution::where('tenant_id', $tenant->id)
             ->where('contact_phone', $phone)
@@ -67,33 +99,34 @@ class WebhookController extends Controller
         $isNewExecution = false;
 
         if (!$execution) {
-
-            // 🔥 GET ACTIVE FLOW
             $flow = Flow::where('tenant_id', $tenant->id)
-                ->where('is_active', 1)
+                ->where('is_active', true)
                 ->latest('id')
                 ->first();
 
             if (!$flow) {
-                \Log::error('❌ No active flow found', [
-                    'tenant_id' => $tenant->id
+                \Log::warning('No active flow found for inbound WhatsApp message', [
+                    'tenant_id' => $tenant->id,
+                    'phone' => $phone,
                 ]);
+
                 return response()->json(['status' => 'no active flow']);
             }
 
-            // 🔥 GET START NODE
             $startNode = FlowNode::where('flow_id', $flow->id)
                 ->where('type', 'start')
                 ->first();
 
             if (!$startNode) {
-                \Log::error('❌ No start node found', [
-                    'flow_id' => $flow->id
+                \Log::warning('No start node found for active flow', [
+                    'tenant_id' => $tenant->id,
+                    'phone' => $phone,
+                    'flow_id' => $flow->id,
                 ]);
+
                 return response()->json(['status' => 'no start node']);
             }
 
-            // 🔥 CREATE EXECUTION
             $execution = FlowExecution::create([
                 'flow_id' => $flow->id,
                 'tenant_id' => $tenant->id,
@@ -104,22 +137,7 @@ class WebhookController extends Controller
             ]);
 
             $isNewExecution = true;
-
-            \Log::info('✅ New flow execution created', [
-                'execution_id' => $execution->id,
-                'flow_id' => $flow->id,
-                'start_node' => $startNode->id
-            ]);
         }
-
-        // =========================
-        // RUN FLOW ENGINE
-        // =========================
-
-        \Log::info('🚀 Running Flow Engine', [
-            'execution_id' => $execution->id,
-            'input' => $isNewExecution ? null : $message
-        ]);
 
         app(UniversalFlowEngine::class)->run(
             $execution->id,
