@@ -332,7 +332,7 @@ function FlowNodeCard({ data, selected }) {
   );
 }
 
-function BuilderCanvas({ initialFlow }) {
+function BuilderCanvas({ initialFlow, templateOptions = [], channelOptions = [] }) {
   const { props } = usePage();
   const permissions = props.auth?.permissions || [];
   const canManage =
@@ -340,6 +340,11 @@ function BuilderCanvas({ initialFlow }) {
 
   const [flowId, setFlowId] = useState(initialFlow?.id ?? null);
   const [flowName, setFlowName] = useState(initialFlow?.name ?? 'New Flow');
+  const [defaultChannelId, setDefaultChannelId] = useState(
+    initialFlow?.default_whatsapp_channel_id
+      ? String(initialFlow.default_whatsapp_channel_id)
+      : ''
+  );
   const [saveMessage, setSaveMessage] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -369,6 +374,18 @@ function BuilderCanvas({ initialFlow }) {
   const selectedEdge = useMemo(
     () => edges.find((edge) => edge.id === selectedEdgeId) ?? null,
     [edges, selectedEdgeId]
+  );
+
+  const templateList = useMemo(
+    () =>
+      Array.isArray(templateOptions)
+        ? templateOptions.map((item) => ({
+            name: item?.name || '',
+            language: item?.language || 'en',
+            status: item?.status || 'draft',
+          }))
+        : [],
+    [templateOptions]
   );
 
   const nextNodeId = () => String(nodeIdRef.current++);
@@ -500,6 +517,7 @@ function BuilderCanvas({ initialFlow }) {
     const payload = {
       flow_id: flowId,
       name: flowName,
+      default_whatsapp_channel_id: defaultChannelId === '' ? null : Number(defaultChannelId),
       nodes: nodes.map((node) => ({
         id: node.id,
         flow_type: node.data.flowType,
@@ -597,6 +615,21 @@ function BuilderCanvas({ initialFlow }) {
             className="builder-input"
             placeholder="Flow name"
           />
+          <select
+            className="builder-input"
+            value={defaultChannelId}
+            onChange={(event) => {
+              setDefaultChannelId(event.target.value);
+              setSaveMessage('');
+            }}
+          >
+            <option value="">Any/default channel</option>
+            {(channelOptions || []).map((channel) => (
+              <option key={channel.id} value={channel.id}>
+                {channel.name} ({channel.channel_key}){channel.is_default ? ' [default]' : ''}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className="builder-save"
@@ -720,6 +753,7 @@ function BuilderCanvas({ initialFlow }) {
                 <input
                   className="builder-input"
                   type="text"
+                  list={`template-options-${selectedNode.id}`}
                   value={selectedNode.data.config.template_name || ''}
                   onChange={(event) =>
                     updateSelectedNode((node) => ({
@@ -734,6 +768,13 @@ function BuilderCanvas({ initialFlow }) {
                     }))
                   }
                 />
+                <datalist id={`template-options-${selectedNode.id}`}>
+                  {templateList.map((template) => (
+                    <option key={`${template.name}-${template.language}`} value={template.name}>
+                      {template.name} ({template.language}) [{template.status}]
+                    </option>
+                  ))}
+                </datalist>
 
                 <label className="builder-label">Language Code</label>
                 <input

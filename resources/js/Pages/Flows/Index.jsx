@@ -55,6 +55,7 @@ export default function FlowsIndex({ flows }) {
           <thead className="bg-slate-50">
             <tr>
               <th className="px-4 py-3 text-left font-semibold text-slate-600">Name</th>
+              <th className="px-4 py-3 text-left font-semibold text-slate-600">Channel</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-600">Status</th>
               <th className="px-4 py-3 text-left font-semibold text-slate-600">Updated</th>
               <th className="px-4 py-3 text-right font-semibold text-slate-600">Actions</th>
@@ -64,6 +65,11 @@ export default function FlowsIndex({ flows }) {
             {(flows || []).map((flow) => (
               <tr key={flow.id}>
                 <td className="px-4 py-3 font-medium text-slate-800">{flow.name}</td>
+                <td className="px-4 py-3 text-slate-600">
+                  {flow.default_whatsapp_channel_name
+                    ? `${flow.default_whatsapp_channel_name} (${flow.default_whatsapp_channel_key})`
+                    : 'Any/default'}
+                </td>
                 <td className="px-4 py-3">
                   <span
                     className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
@@ -99,7 +105,7 @@ export default function FlowsIndex({ flows }) {
             ))}
             {(!flows || flows.length === 0) && (
               <tr>
-                <td colSpan={4} className="px-4 py-10 text-center text-slate-500">
+                <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
                   No flows created yet.
                 </td>
               </tr>

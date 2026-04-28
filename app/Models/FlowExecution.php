@@ -10,6 +10,7 @@ class FlowExecution extends Model
     protected $fillable = [
         'tenant_id',
         'flow_id',
+        'whatsapp_channel_id',
         'contact_phone',
         'current_node_id',
         'context',
@@ -29,4 +30,8 @@ class FlowExecution extends Model
         return $this->belongsTo(Tenant::class);
     }
 
+    public function whatsAppChannel(): BelongsTo
+    {
+        return $this->belongsTo(WhatsAppChannel::class, 'whatsapp_channel_id');
+    }
 }

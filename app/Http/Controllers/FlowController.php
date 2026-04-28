@@ -6,6 +6,8 @@ use App\Models\Flow;
 use App\Models\FlowEdge;
 use App\Models\FlowNode;
 use App\Models\Tenant;
+use App\Models\WhatsAppChannel;
+use App\Models\WhatsAppTemplate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,12 +21,16 @@ class FlowController extends Controller
         $tenant = $this->tenant($request);
 
         $flows = Flow::where('tenant_id', $tenant->id)
+            ->with('defaultWhatsAppChannel:id,name,channel_key')
             ->latest('id')
             ->get()
             ->map(fn(Flow $flow) => [
                 'id' => $flow->id,
                 'name' => $flow->name,
                 'is_active' => (bool) $flow->is_active,
+                'default_whatsapp_channel_id' => $flow->default_whatsapp_channel_id,
+                'default_whatsapp_channel_name' => $flow->defaultWhatsAppChannel?->name,
+                'default_whatsapp_channel_key' => $flow->defaultWhatsAppChannel?->channel_key,
                 'updated_at' => optional($flow->updated_at)->toDateTimeString(),
             ])
             ->toArray();
@@ -150,13 +156,40 @@ class FlowController extends Controller
 
         $edges = $normalEdges->merge($conditionEdges)->values()->all();
 
+        $templateOptions = WhatsAppTemplate::where('tenant_id', $tenant->id)
+            ->orderBy('name')
+            ->get(['name', 'language', 'status'])
+            ->map(fn (WhatsAppTemplate $template) => [
+                'name' => $template->name,
+                'language' => $template->language,
+                'status' => $template->status,
+            ])
+            ->values()
+            ->all();
+        $channelOptions = WhatsAppChannel::where('tenant_id', $tenant->id)
+            ->where('is_active', true)
+            ->orderByDesc('is_default')
+            ->orderBy('name')
+            ->get(['id', 'name', 'channel_key', 'is_default'])
+            ->map(fn (WhatsAppChannel $channel) => [
+                'id' => $channel->id,
+                'name' => $channel->name,
+                'channel_key' => $channel->channel_key,
+                'is_default' => (bool) $channel->is_default,
+            ])
+            ->values()
+            ->all();
+
         return Inertia::render('FlowBuilder', [
             'initialFlow' => [
                 'id' => $flow->id,
                 'name' => $flow->name,
+                'default_whatsapp_channel_id' => $flow->default_whatsapp_channel_id,
                 'nodes' => $nodes,
                 'edges' => $edges,
             ],
+            'templateOptions' => $templateOptions,
+            'channelOptions' => $channelOptions,
         ]);
     }
 
@@ -167,6 +200,7 @@ class FlowController extends Controller
         $data = $request->validate([
             'flow_id' => 'nullable|integer|exists:flows,id',
             'name' => 'nullable|string|max:255',
+            'default_whatsapp_channel_id' => 'nullable|integer',
             'nodes' => 'required|array|min:1',
             'edges' => 'nullable|array',
         ]);
@@ -174,10 +208,24 @@ class FlowController extends Controller
         $flow = DB::transaction(function () use ($data, $tenant) {
             $flowId = $data['flow_id'] ?? null;
             $flowName = $data['name'] ?? 'Untitled Flow';
+            $defaultChannelId = isset($data['default_whatsapp_channel_id'])
+                ? (int) $data['default_whatsapp_channel_id']
+                : null;
+            if ($defaultChannelId) {
+                $channelExists = WhatsAppChannel::where('tenant_id', $tenant->id)
+                    ->where('id', $defaultChannelId)
+                    ->exists();
+                if (!$channelExists) {
+                    $defaultChannelId = null;
+                }
+            }
 
             if ($flowId) {
                 $flow = Flow::where('tenant_id', $tenant->id)->findOrFail($flowId);
-                $flow->update(['name' => $flowName]);
+                $flow->update([
+                    'name' => $flowName,
+                    'default_whatsapp_channel_id' => $defaultChannelId,
+                ]);
 
                 FlowEdge::where('flow_id', $flow->id)->delete();
                 FlowNode::where('flow_id', $flow->id)->delete();
@@ -185,6 +233,7 @@ class FlowController extends Controller
                 $flow = Flow::create([
                     'tenant_id' => $tenant->id,
                     'name' => $flowName,
+                    'default_whatsapp_channel_id' => $defaultChannelId,
                 ]);
             }
 

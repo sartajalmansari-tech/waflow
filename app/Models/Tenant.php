@@ -102,4 +102,9 @@ class Tenant extends Model
     {
         return $this->hasMany(ServiceBooking::class);
     }
+
+    public function whatsAppChannels(): HasMany
+    {
+        return $this->hasMany(WhatsAppChannel::class);
+    }
 }

@@ -14,6 +14,7 @@ class ConversationMessage extends Model
         'phone',
         'direction',
         'message_type',
+        'whatsapp_channel_id',
         'provider_message_id',
         'delivery_status',
         'delivery_error',
@@ -42,5 +43,10 @@ class ConversationMessage extends Model
     public function contact(): BelongsTo
     {
         return $this->belongsTo(Contact::class);
+    }
+
+    public function whatsAppChannel(): BelongsTo
+    {
+        return $this->belongsTo(WhatsAppChannel::class, 'whatsapp_channel_id');
     }
 }

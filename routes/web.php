@@ -101,6 +101,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/templates/{template}/sync', [TemplateController::class, 'sync'])
         ->middleware('role:templates.manage')
         ->name('templates.sync');
+    Route::post('/templates/sync-from-meta', [TemplateController::class, 'syncFromMeta'])
+        ->middleware('role:templates.manage')
+        ->name('templates.sync-from-meta');
 
     Route::get('/inbox', [InboxController::class, 'index'])
         ->middleware('role:inbox.view')
@@ -140,6 +143,18 @@ Route::middleware('auth')->group(function () {
     Route::post('/settings/messaging/verify', [SettingsController::class, 'verifyMessaging'])
         ->middleware('role:settings.manage')
         ->name('settings.messaging.verify');
+    Route::post('/settings/channels', [SettingsController::class, 'storeChannel'])
+        ->middleware('role:settings.manage')
+        ->name('settings.channels.store');
+    Route::put('/settings/channels/{channel}', [SettingsController::class, 'updateChannel'])
+        ->middleware('role:settings.manage')
+        ->name('settings.channels.update');
+    Route::delete('/settings/channels/{channel}', [SettingsController::class, 'destroyChannel'])
+        ->middleware('role:settings.manage')
+        ->name('settings.channels.destroy');
+    Route::post('/settings/channels/{channel}/default', [SettingsController::class, 'setDefaultChannel'])
+        ->middleware('role:settings.manage')
+        ->name('settings.channels.default');
     Route::post('/settings/api-key/regenerate', [SettingsController::class, 'regenerateApiKey'])
         ->middleware('role:settings.manage')
         ->name('settings.api-key.regenerate');

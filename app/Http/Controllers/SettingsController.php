@@ -4,11 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\MessageLog;
 use App\Models\Tenant;
+use App\Models\WhatsAppChannel;
 use App\Services\WhatsAppService;
 use App\Support\TenantApiKeys;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -28,6 +30,23 @@ class SettingsController extends Controller
 
         $usedMessages = (int) $messageUsage->sum();
         $messageLimit = (int) ($tenant->monthly_message_limit ?: 0);
+        $channels = WhatsAppChannel::where('tenant_id', $tenant->id)
+            ->orderByDesc('is_default')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (WhatsAppChannel $channel) => [
+                'id' => $channel->id,
+                'name' => $channel->name,
+                'channel_key' => $channel->channel_key,
+                'whatsapp_business_account_id' => $channel->whatsapp_business_account_id,
+                'whatsapp_phone_id' => $channel->whatsapp_phone_id,
+                'token_present' => filled($channel->whatsapp_access_token),
+                'webhook_verify_token' => $channel->webhook_verify_token,
+                'is_default' => (bool) $channel->is_default,
+                'is_active' => (bool) $channel->is_active,
+                'updated_at' => optional($channel->updated_at)->toDateTimeString(),
+            ])
+            ->values();
 
         return Inertia::render('Settings/Index', [
             'tenantSettings' => [
@@ -69,6 +88,7 @@ class SettingsController extends Controller
                 'technician_response' => url('/api/service-desk/technician-response'),
                 'complete_with_otp' => url('/api/service-desk/complete-with-otp'),
             ],
+            'channels' => $channels,
         ]);
     }
 
@@ -116,7 +136,12 @@ class SettingsController extends Controller
 
         $data = $request->validate([
             'whatsapp_business_account_id' => 'nullable|string|max:255',
-            'whatsapp_phone_id' => 'nullable|string|max:255',
+            'whatsapp_phone_id' => [
+                'nullable',
+                'string',
+                'max:255',
+                Rule::unique('whatsapp_channels', 'whatsapp_phone_id')->where('tenant_id', $tenant->id),
+            ],
             'whatsapp_access_token' => 'nullable|string|max:10000',
             'webhook_verify_token' => 'nullable|string|max:255',
         ]);
@@ -132,6 +157,7 @@ class SettingsController extends Controller
         }
 
         $tenant->update($updates);
+        $this->syncDefaultChannelFromTenantMessaging($tenant, $data);
 
         return back()->with('success', 'WhatsApp channel settings saved.');
     }
@@ -165,6 +191,159 @@ class SettingsController extends Controller
         return back()->with('success', 'WhatsApp verified successfully. ' . $summary);
     }
 
+    public function storeChannel(Request $request): RedirectResponse
+    {
+        $tenant = $this->tenant($request);
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'channel_key' => [
+                'nullable',
+                'string',
+                'max:80',
+                Rule::unique('whatsapp_channels', 'channel_key')->where('tenant_id', $tenant->id),
+            ],
+            'whatsapp_business_account_id' => 'nullable|string|max:255',
+            'whatsapp_phone_id' => [
+                'nullable',
+                'string',
+                'max:255',
+                Rule::unique('whatsapp_channels', 'whatsapp_phone_id')
+                    ->where('tenant_id', $tenant->id)
+                    ->ignore($channel->id),
+            ],
+            'whatsapp_access_token' => 'nullable|string|max:10000',
+            'webhook_verify_token' => 'nullable|string|max:255',
+            'is_active' => 'nullable|boolean',
+            'is_default' => 'nullable|boolean',
+        ]);
+
+        $key = trim((string) ($data['channel_key'] ?? ''));
+        if ($key === '') {
+            $base = Str::slug((string) $data['name'], '_') ?: 'channel';
+            $key = $this->uniqueChannelKey($tenant, $base);
+        }
+
+        $channel = WhatsAppChannel::create([
+            'tenant_id' => $tenant->id,
+            'name' => $data['name'],
+            'channel_key' => $key,
+            'whatsapp_business_account_id' => $data['whatsapp_business_account_id'] ?? null,
+            'whatsapp_phone_id' => $data['whatsapp_phone_id'] ?? null,
+            'whatsapp_access_token' => $data['whatsapp_access_token'] ?? null,
+            'webhook_verify_token' => $data['webhook_verify_token'] ?? null,
+            'is_active' => (bool) ($data['is_active'] ?? true),
+            'is_default' => false,
+            'settings' => [],
+        ]);
+
+        $makeDefault = (bool) ($data['is_default'] ?? false)
+            || WhatsAppChannel::where('tenant_id', $tenant->id)->count() === 1;
+
+        if ($makeDefault) {
+            $this->setDefaultChannelForTenant($tenant, $channel);
+        } else {
+            $this->syncTenantMessagingFromDefaultChannel($tenant);
+        }
+
+        return back()->with('success', 'WhatsApp channel added.');
+    }
+
+    public function updateChannel(Request $request, WhatsAppChannel $channel): RedirectResponse
+    {
+        $tenant = $this->tenant($request);
+        abort_if($channel->tenant_id !== $tenant->id, 404);
+
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'channel_key' => [
+                'required',
+                'string',
+                'max:80',
+                Rule::unique('whatsapp_channels', 'channel_key')
+                    ->where('tenant_id', $tenant->id)
+                    ->ignore($channel->id),
+            ],
+            'whatsapp_business_account_id' => 'nullable|string|max:255',
+            'whatsapp_phone_id' => 'nullable|string|max:255',
+            'whatsapp_access_token' => 'nullable|string|max:10000',
+            'webhook_verify_token' => 'nullable|string|max:255',
+            'is_active' => 'nullable|boolean',
+            'is_default' => 'nullable|boolean',
+        ]);
+
+        $updates = [
+            'name' => $data['name'],
+            'channel_key' => $data['channel_key'],
+            'whatsapp_business_account_id' => $data['whatsapp_business_account_id'] ?? null,
+            'whatsapp_phone_id' => $data['whatsapp_phone_id'] ?? null,
+            'webhook_verify_token' => $data['webhook_verify_token'] ?? null,
+            'is_active' => (bool) ($data['is_active'] ?? true),
+        ];
+
+        if (filled($data['whatsapp_access_token'] ?? null)) {
+            $updates['whatsapp_access_token'] = $data['whatsapp_access_token'];
+        }
+
+        $channel->update($updates);
+
+        if ((bool) ($data['is_default'] ?? false)) {
+            $this->setDefaultChannelForTenant($tenant, $channel->fresh());
+        } elseif ($channel->is_default && !$channel->is_active) {
+            $replacement = WhatsAppChannel::where('tenant_id', $tenant->id)
+                ->where('id', '!=', $channel->id)
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->first();
+
+            if ($replacement) {
+                $this->setDefaultChannelForTenant($tenant, $replacement);
+            } else {
+                $channel->update(['is_default' => true]);
+                $this->syncTenantMessagingFromDefaultChannel($tenant);
+            }
+        } else {
+            $this->syncTenantMessagingFromDefaultChannel($tenant);
+        }
+
+        return back()->with('success', 'WhatsApp channel updated.');
+    }
+
+    public function destroyChannel(Request $request, WhatsAppChannel $channel): RedirectResponse
+    {
+        $tenant = $this->tenant($request);
+        abort_if($channel->tenant_id !== $tenant->id, 404);
+
+        $wasDefault = (bool) $channel->is_default;
+        $channel->delete();
+
+        if ($wasDefault) {
+            $replacement = WhatsAppChannel::where('tenant_id', $tenant->id)
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->first();
+
+            if ($replacement) {
+                $this->setDefaultChannelForTenant($tenant, $replacement);
+            } else {
+                $this->syncTenantMessagingFromDefaultChannel($tenant, true);
+            }
+        } else {
+            $this->syncTenantMessagingFromDefaultChannel($tenant);
+        }
+
+        return back()->with('success', 'WhatsApp channel deleted.');
+    }
+
+    public function setDefaultChannel(Request $request, WhatsAppChannel $channel): RedirectResponse
+    {
+        $tenant = $this->tenant($request);
+        abort_if($channel->tenant_id !== $tenant->id, 404);
+
+        $this->setDefaultChannelForTenant($tenant, $channel);
+
+        return back()->with('success', 'Default WhatsApp channel updated.');
+    }
+
     private function tenant(Request $request): Tenant
     {
         return $request->attributes->get('tenant');
@@ -186,5 +365,97 @@ class SettingsController extends Controller
         }
 
         return $slug;
+    }
+
+    private function uniqueChannelKey(Tenant $tenant, string $base): string
+    {
+        $candidate = $base;
+        $counter = 2;
+
+        while (
+            WhatsAppChannel::where('tenant_id', $tenant->id)
+                ->where('channel_key', $candidate)
+                ->exists()
+        ) {
+            $candidate = $base . '_' . $counter;
+            $counter++;
+        }
+
+        return $candidate;
+    }
+
+    private function setDefaultChannelForTenant(Tenant $tenant, WhatsAppChannel $channel): void
+    {
+        WhatsAppChannel::where('tenant_id', $tenant->id)
+            ->where('id', '!=', $channel->id)
+            ->update(['is_default' => false]);
+
+        $channel->update(['is_default' => true, 'is_active' => true]);
+        $this->syncTenantMessagingFromDefaultChannel($tenant);
+    }
+
+    private function syncDefaultChannelFromTenantMessaging(Tenant $tenant, array $data): void
+    {
+        $default = WhatsAppChannel::where('tenant_id', $tenant->id)
+            ->where('is_default', true)
+            ->first();
+
+        if (!$default) {
+            if (!filled($tenant->whatsapp_phone_id) && !filled($tenant->whatsapp_business_account_id)) {
+                return;
+            }
+
+            $default = WhatsAppChannel::create([
+                'tenant_id' => $tenant->id,
+                'name' => 'Primary Channel',
+                'channel_key' => $this->uniqueChannelKey($tenant, 'primary_channel'),
+                'whatsapp_business_account_id' => $tenant->whatsapp_business_account_id,
+                'whatsapp_phone_id' => $tenant->whatsapp_phone_id,
+                'whatsapp_access_token' => $tenant->whatsapp_access_token,
+                'webhook_verify_token' => $tenant->webhook_verify_token,
+                'is_default' => true,
+                'is_active' => true,
+                'settings' => [],
+            ]);
+
+            return;
+        }
+
+        $channelUpdates = [
+            'whatsapp_business_account_id' => $tenant->whatsapp_business_account_id,
+            'whatsapp_phone_id' => $tenant->whatsapp_phone_id,
+            'webhook_verify_token' => $tenant->webhook_verify_token,
+        ];
+        if (filled($data['whatsapp_access_token'] ?? null)) {
+            $channelUpdates['whatsapp_access_token'] = $tenant->whatsapp_access_token;
+        }
+
+        $default->update($channelUpdates);
+    }
+
+    private function syncTenantMessagingFromDefaultChannel(Tenant $tenant, bool $clearWhenMissing = false): void
+    {
+        $defaultChannel = WhatsAppChannel::where('tenant_id', $tenant->id)
+            ->where('is_default', true)
+            ->first();
+
+        if (!$defaultChannel) {
+            if ($clearWhenMissing) {
+                $tenant->update([
+                    'whatsapp_business_account_id' => null,
+                    'whatsapp_phone_id' => null,
+                    'whatsapp_access_token' => null,
+                    'webhook_verify_token' => null,
+                ]);
+            }
+            return;
+        }
+
+        $tenant->update([
+            'whatsapp_business_account_id' => $defaultChannel->whatsapp_business_account_id,
+            'whatsapp_phone_id' => $defaultChannel->whatsapp_phone_id,
+            'whatsapp_access_token' => $defaultChannel->whatsapp_access_token,
+            'webhook_verify_token' => $defaultChannel->webhook_verify_token,
+        ]);
     }
 }

@@ -12,6 +12,7 @@ class Flow extends Model
         'tenant_id',
         'name',
         'is_active',
+        'default_whatsapp_channel_id',
     ];
 
     public function tenant(): BelongsTo
@@ -27,5 +28,10 @@ class Flow extends Model
     public function edges(): HasMany
     {
         return $this->hasMany(FlowEdge::class);
+    }
+
+    public function defaultWhatsAppChannel(): BelongsTo
+    {
+        return $this->belongsTo(WhatsAppChannel::class, 'default_whatsapp_channel_id');
     }
 }

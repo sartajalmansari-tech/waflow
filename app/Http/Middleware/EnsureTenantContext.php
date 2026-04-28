@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\Tenant;
+use App\Models\WhatsAppChannel;
 use App\Support\TenantApiKeys;
 use Closure;
 use Illuminate\Http\Request;
@@ -74,6 +75,11 @@ class EnsureTenantContext
             if ($tenant) {
                 $tenant->forceFill(['api_key_last_used_at' => now()])->save();
                 $request->attributes->set('api_authenticated', true);
+                $channel = $this->resolveApiChannelForTenant($request, $tenant);
+                if ($channel) {
+                    $request->attributes->set('whatsapp_channel', $channel);
+                    $request->attributes->set('whatsapp_channel_id', $channel->id);
+                }
 
                 return $tenant;
             }
@@ -85,14 +91,76 @@ class EnsureTenantContext
             $phoneId = (string) data_get($request->all(), 'entry.0.changes.0.value.metadata.phone_number_id', '');
 
             if ($phoneId !== '') {
+                $channel = WhatsAppChannel::where('whatsapp_phone_id', $phoneId)
+                    ->where('is_active', true)
+                    ->first();
+                if ($channel) {
+                    $request->attributes->set('whatsapp_channel', $channel);
+                    $request->attributes->set('whatsapp_channel_id', $channel->id);
+                    return Tenant::find($channel->tenant_id);
+                }
+
                 $tenant = Tenant::where('whatsapp_phone_id', $phoneId)->first();
                 if ($tenant) {
+                    $fallbackChannel = WhatsAppChannel::where('tenant_id', $tenant->id)
+                        ->where('whatsapp_phone_id', $phoneId)
+                        ->first();
+                    if ($fallbackChannel) {
+                        $request->attributes->set('whatsapp_channel', $fallbackChannel);
+                        $request->attributes->set('whatsapp_channel_id', $fallbackChannel->id);
+                    }
+
                     return $tenant;
                 }
             }
 
             if (Tenant::count() === 1) {
                 return Tenant::query()->first();
+            }
+        }
+
+        return null;
+    }
+
+    private function resolveApiChannelForTenant(Request $request, Tenant $tenant): ?WhatsAppChannel
+    {
+        $channelId = (int) (
+            $request->header('X-Channel-Id')
+            ?: $request->input('channel_id')
+            ?: data_get($request->input('data', []), 'channel_id', 0)
+        );
+        if ($channelId > 0) {
+            $channel = WhatsAppChannel::where('tenant_id', $tenant->id)->find($channelId);
+            if ($channel) {
+                return $channel;
+            }
+        }
+
+        $channelKey = trim((string) (
+            $request->header('X-Channel-Key')
+            ?: $request->input('channel_key')
+            ?: data_get($request->input('data', []), 'channel_key', '')
+        ));
+        if ($channelKey !== '') {
+            $channel = WhatsAppChannel::where('tenant_id', $tenant->id)
+                ->where('channel_key', $channelKey)
+                ->first();
+            if ($channel) {
+                return $channel;
+            }
+        }
+
+        $phoneId = trim((string) (
+            $request->header('X-Channel-Phone-Id')
+            ?: $request->input('channel_phone_id')
+            ?: data_get($request->input('data', []), 'channel_phone_id', '')
+        ));
+        if ($phoneId !== '') {
+            $channel = WhatsAppChannel::where('tenant_id', $tenant->id)
+                ->where('whatsapp_phone_id', $phoneId)
+                ->first();
+            if ($channel) {
+                return $channel;
             }
         }
 

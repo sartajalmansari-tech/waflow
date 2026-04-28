@@ -6,6 +6,7 @@ use App\Models\Event;
 use App\Models\Flow;
 use App\Models\FlowTrigger;
 use App\Models\Tenant;
+use App\Models\WhatsAppChannel;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -48,7 +49,7 @@ class EventController extends Controller
             ])
             ->values();
 
-        $triggers = FlowTrigger::with('flow:id,name')
+        $triggers = FlowTrigger::with('flow:id,name', 'whatsAppChannel:id,name,channel_key')
             ->where('tenant_id', $tenant->id)
             ->orderBy('event_name')
             ->orderBy('id')
@@ -58,7 +59,22 @@ class EventController extends Controller
                 'event_name' => $trigger->event_name,
                 'flow_id' => $trigger->flow_id,
                 'flow_name' => $trigger->flow?->name,
+                'whatsapp_channel_id' => $trigger->whatsapp_channel_id,
+                'whatsapp_channel_name' => optional($trigger->whatsAppChannel)->name,
+                'whatsapp_channel_key' => optional($trigger->whatsAppChannel)->channel_key,
                 'conditions' => is_array($trigger->conditions) ? $trigger->conditions : [],
+            ])
+            ->values();
+        $channels = WhatsAppChannel::where('tenant_id', $tenant->id)
+            ->where('is_active', true)
+            ->orderByDesc('is_default')
+            ->orderBy('name')
+            ->get(['id', 'name', 'channel_key', 'is_default'])
+            ->map(fn (WhatsAppChannel $channel) => [
+                'id' => $channel->id,
+                'name' => $channel->name,
+                'channel_key' => $channel->channel_key,
+                'is_default' => (bool) $channel->is_default,
             ])
             ->values();
 
@@ -81,6 +97,7 @@ class EventController extends Controller
             'triggers' => $triggers,
             'recentEvents' => $recentEvents,
             'eventEndpoint' => url('/api/events'),
+            'channels' => $channels,
             'inboundFallback' => in_array($inboundFallback, ['free_chat', 'auto_latest_flow'], true)
                 ? $inboundFallback
                 : 'free_chat',
@@ -94,6 +111,7 @@ class EventController extends Controller
         $data = $request->validate([
             'event_name' => 'required|string|max:255',
             'flow_id' => 'required|integer',
+            'whatsapp_channel_id' => 'nullable|integer',
             'conditions' => 'nullable',
         ]);
 
@@ -104,10 +122,18 @@ class EventController extends Controller
             ]);
         }
 
+        $channelId = $this->validateChannel($tenant->id, $data['whatsapp_channel_id'] ?? null);
+        if (($data['whatsapp_channel_id'] ?? null) !== null && $channelId === null) {
+            return back()->withErrors([
+                'whatsapp_channel_id' => 'Selected WhatsApp channel is not available for this tenant.',
+            ]);
+        }
+
         FlowTrigger::create([
             'tenant_id' => $tenant->id,
             'event_name' => trim($data['event_name']),
             'flow_id' => $flow->id,
+            'whatsapp_channel_id' => $channelId,
             'conditions' => $this->normalizeConditions($data['conditions'] ?? []),
         ]);
 
@@ -122,6 +148,7 @@ class EventController extends Controller
         $data = $request->validate([
             'event_name' => 'required|string|max:255',
             'flow_id' => 'required|integer',
+            'whatsapp_channel_id' => 'nullable|integer',
             'conditions' => 'nullable',
         ]);
 
@@ -132,9 +159,17 @@ class EventController extends Controller
             ]);
         }
 
+        $channelId = $this->validateChannel($tenant->id, $data['whatsapp_channel_id'] ?? null);
+        if (($data['whatsapp_channel_id'] ?? null) !== null && $channelId === null) {
+            return back()->withErrors([
+                'whatsapp_channel_id' => 'Selected WhatsApp channel is not available for this tenant.',
+            ]);
+        }
+
         $trigger->update([
             'event_name' => trim($data['event_name']),
             'flow_id' => $flow->id,
+            'whatsapp_channel_id' => $channelId,
             'conditions' => $this->normalizeConditions($data['conditions'] ?? []),
         ]);
 
@@ -216,5 +251,23 @@ class EventController extends Controller
     private function tenant(Request $request): Tenant
     {
         return $request->attributes->get('tenant');
+    }
+
+    private function validateChannel(int $tenantId, mixed $channelId): ?int
+    {
+        if ($channelId === null || $channelId === '') {
+            return null;
+        }
+
+        $id = (int) $channelId;
+        if ($id <= 0) {
+            return null;
+        }
+
+        $exists = WhatsAppChannel::where('tenant_id', $tenantId)
+            ->where('id', $id)
+            ->exists();
+
+        return $exists ? $id : null;
     }
 }

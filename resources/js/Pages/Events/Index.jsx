@@ -96,7 +96,7 @@ function ConditionRows({ conditions, setConditions, disabled }) {
   );
 }
 
-export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoint, inboundFallback }) {
+export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoint, inboundFallback, channels }) {
   const { props } = usePage();
   const canManage = can(props, 'flows.manage');
 
@@ -108,6 +108,7 @@ export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoi
   const createForm = useForm({
     event_name: '',
     flow_id: defaultFlowId,
+    whatsapp_channel_id: '',
     conditions: [],
   });
 
@@ -118,6 +119,7 @@ export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoi
   const editForm = useForm({
     event_name: '',
     flow_id: '',
+    whatsapp_channel_id: '',
     conditions: [],
   });
 
@@ -126,12 +128,14 @@ export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoi
     createForm
       .transform((data) => ({
         ...data,
+        whatsapp_channel_id: data.whatsapp_channel_id || null,
         conditions: normalizedConditions(createConditions),
       }))
       .post('/events/triggers', {
       preserveScroll: true,
       onSuccess: () => {
         createForm.reset('event_name');
+        createForm.setData('whatsapp_channel_id', '');
         setCreateConditions([emptyCondition()]);
       },
       });
@@ -141,6 +145,7 @@ export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoi
     setEditId(trigger.id);
     editForm.setData('event_name', trigger.event_name);
     editForm.setData('flow_id', String(trigger.flow_id));
+    editForm.setData('whatsapp_channel_id', trigger.whatsapp_channel_id ? String(trigger.whatsapp_channel_id) : '');
     editForm.setData('conditions', trigger.conditions || []);
     setEditConditions(
       trigger.conditions?.length
@@ -160,6 +165,7 @@ export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoi
     editForm
       .transform((data) => ({
         ...data,
+        whatsapp_channel_id: data.whatsapp_channel_id || null,
         conditions: normalizedConditions(editConditions),
       }))
       .put(`/events/triggers/${editId}`, {
@@ -215,6 +221,19 @@ export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoi
                   {(flows || []).map((flow) => (
                     <option key={flow.id} value={flow.id}>
                       {flow.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  disabled={!canManage}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm md:col-span-2"
+                  value={createForm.data.whatsapp_channel_id}
+                  onChange={(event) => createForm.setData('whatsapp_channel_id', event.target.value)}
+                >
+                  <option value="">Any channel</option>
+                  {(channels || []).map((channel) => (
+                    <option key={channel.id} value={channel.id}>
+                      {channel.name} ({channel.channel_key}){channel.is_default ? ' [default]' : ''}
                     </option>
                   ))}
                 </select>
@@ -282,6 +301,7 @@ export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoi
               <thead className="bg-slate-50">
                 <tr>
                   <th className="px-4 py-3 text-left font-semibold text-slate-600">Event</th>
+                  <th className="px-4 py-3 text-left font-semibold text-slate-600">Channel</th>
                   <th className="px-4 py-3 text-left font-semibold text-slate-600">Flow</th>
                   <th className="px-4 py-3 text-left font-semibold text-slate-600">Conditions</th>
                   <th className="px-4 py-3 text-right font-semibold text-slate-600">Actions</th>
@@ -291,6 +311,11 @@ export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoi
                 {(triggers || []).map((trigger) => (
                   <tr key={trigger.id}>
                     <td className="px-4 py-3 font-medium text-slate-800">{trigger.event_name}</td>
+                    <td className="px-4 py-3 text-slate-600">
+                      {trigger.whatsapp_channel_name
+                        ? `${trigger.whatsapp_channel_name} (${trigger.whatsapp_channel_key || '-'})`
+                        : 'Any'}
+                    </td>
                     <td className="px-4 py-3 text-slate-600">{trigger.flow_name || `Flow #${trigger.flow_id}`}</td>
                     <td className="px-4 py-3 text-xs text-slate-600">
                       {trigger.conditions?.length
@@ -327,7 +352,7 @@ export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoi
                 ))}
                 {(!triggers || triggers.length === 0) && (
                   <tr>
-                    <td colSpan={4} className="px-4 py-10 text-center text-slate-500">
+                    <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
                       No trigger rules configured.
                     </td>
                   </tr>
@@ -358,6 +383,19 @@ export default function EventsIndex({ flows, triggers, recentEvents, eventEndpoi
                   {(flows || []).map((flow) => (
                     <option key={flow.id} value={flow.id}>
                       {flow.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  disabled={!canManage}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm md:col-span-2"
+                  value={editForm.data.whatsapp_channel_id}
+                  onChange={(event) => editForm.setData('whatsapp_channel_id', event.target.value)}
+                >
+                  <option value="">Any channel</option>
+                  {(channels || []).map((channel) => (
+                    <option key={channel.id} value={channel.id}>
+                      {channel.name} ({channel.channel_key}){channel.is_default ? ' [default]' : ''}
                     </option>
                   ))}
                 </select>

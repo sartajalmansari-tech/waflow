@@ -14,6 +14,7 @@ class FlowTrigger extends Model
         'event_name',
         'conditions',
         'flow_id',
+        'whatsapp_channel_id',
     ];
     protected $casts = [
         'conditions' => 'array'
@@ -27,5 +28,10 @@ class FlowTrigger extends Model
     public function flow(): BelongsTo
     {
         return $this->belongsTo(Flow::class);
+    }
+
+    public function whatsAppChannel(): BelongsTo
+    {
+        return $this->belongsTo(WhatsAppChannel::class, 'whatsapp_channel_id');
     }
 }

@@ -14,6 +14,7 @@ class Conversation extends Model
         'phone',
         'status',
         'channel',
+        'whatsapp_channel_id',
         'assigned_to',
         'last_message_preview',
         'last_message_at',
@@ -37,5 +38,10 @@ class Conversation extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(ConversationMessage::class);
+    }
+
+    public function whatsAppChannel(): BelongsTo
+    {
+        return $this->belongsTo(WhatsAppChannel::class, 'whatsapp_channel_id');
     }
 }

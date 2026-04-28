@@ -7,6 +7,7 @@ import {
   BuildingOffice2Icon,
   ChatBubbleLeftRightIcon,
   KeyIcon,
+  PhoneIcon,
   ServerStackIcon,
 } from '@heroicons/react/24/outline';
 
@@ -94,7 +95,7 @@ function UsageMeter({ usage }) {
   );
 }
 
-export default function SettingsIndex({ tenantSettings, usage, endpoints }) {
+export default function SettingsIndex({ tenantSettings, usage, endpoints, channels }) {
   const { props } = usePage();
   const canManage = can(props, 'settings.manage');
 
@@ -117,6 +118,18 @@ export default function SettingsIndex({ tenantSettings, usage, endpoints }) {
     whatsapp_access_token: '',
     webhook_verify_token: tenantSettings?.webhook_verify_token || '',
   });
+
+  const channelForm = useForm({
+    name: '',
+    channel_key: '',
+    whatsapp_business_account_id: '',
+    whatsapp_phone_id: '',
+    whatsapp_access_token: '',
+    webhook_verify_token: '',
+    is_active: true,
+    is_default: false,
+  });
+  const [editingChannelId, setEditingChannelId] = React.useState(null);
 
   const saveProfile = (event) => {
     event.preventDefault();
@@ -142,6 +155,48 @@ export default function SettingsIndex({ tenantSettings, usage, endpoints }) {
 
   const verifyMessaging = () => {
     router.post('/settings/messaging/verify', {}, { preserveScroll: true });
+  };
+
+  const submitChannel = (event) => {
+    event.preventDefault();
+    if (editingChannelId) {
+      channelForm.put(`/settings/channels/${editingChannelId}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+          channelForm.reset('whatsapp_access_token');
+          setEditingChannelId(null);
+        },
+      });
+      return;
+    }
+
+    channelForm.post('/settings/channels', {
+      preserveScroll: true,
+      onSuccess: () => channelForm.reset(),
+    });
+  };
+
+  const editChannel = (channel) => {
+    setEditingChannelId(channel.id);
+    channelForm.setData({
+      name: channel.name || '',
+      channel_key: channel.channel_key || '',
+      whatsapp_business_account_id: channel.whatsapp_business_account_id || '',
+      whatsapp_phone_id: channel.whatsapp_phone_id || '',
+      whatsapp_access_token: '',
+      webhook_verify_token: channel.webhook_verify_token || '',
+      is_active: !!channel.is_active,
+      is_default: !!channel.is_default,
+    });
+  };
+
+  const setDefaultChannel = (channelId) => {
+    router.post(`/settings/channels/${channelId}/default`, {}, { preserveScroll: true });
+  };
+
+  const deleteChannel = (channelId) => {
+    if (!window.confirm('Delete this WhatsApp channel?')) return;
+    router.delete(`/settings/channels/${channelId}`, { preserveScroll: true });
   };
 
   return (
@@ -231,6 +286,147 @@ export default function SettingsIndex({ tenantSettings, usage, endpoints }) {
                 </div>
               )}
             </form>
+          </Panel>
+
+          <Panel icon={PhoneIcon} title="Multi WhatsApp Channels">
+            <form onSubmit={submitChannel} className="grid gap-3 md:grid-cols-2">
+              <Field label="Channel Name">
+                <TextInput
+                  disabled={!canManage}
+                  value={channelForm.data.name}
+                  onChange={(event) => channelForm.setData('name', event.target.value)}
+                  placeholder="e.g. Sales WA"
+                />
+              </Field>
+              <Field label="Channel Key">
+                <TextInput
+                  disabled={!canManage}
+                  value={channelForm.data.channel_key}
+                  onChange={(event) => channelForm.setData('channel_key', event.target.value)}
+                  placeholder="e.g. sales_wa"
+                />
+              </Field>
+              <Field label="Business Account ID">
+                <TextInput
+                  disabled={!canManage}
+                  value={channelForm.data.whatsapp_business_account_id}
+                  onChange={(event) => channelForm.setData('whatsapp_business_account_id', event.target.value)}
+                />
+              </Field>
+              <Field label="Phone Number ID">
+                <TextInput
+                  disabled={!canManage}
+                  value={channelForm.data.whatsapp_phone_id}
+                  onChange={(event) => channelForm.setData('whatsapp_phone_id', event.target.value)}
+                />
+              </Field>
+              <Field label={editingChannelId ? 'Replace Access Token' : 'Access Token'}>
+                <TextInput
+                  disabled={!canManage}
+                  type="password"
+                  value={channelForm.data.whatsapp_access_token}
+                  onChange={(event) => channelForm.setData('whatsapp_access_token', event.target.value)}
+                />
+              </Field>
+              <Field label="Webhook Verify Token">
+                <TextInput
+                  disabled={!canManage}
+                  value={channelForm.data.webhook_verify_token}
+                  onChange={(event) => channelForm.setData('webhook_verify_token', event.target.value)}
+                />
+              </Field>
+
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={!!channelForm.data.is_active}
+                  onChange={(event) => channelForm.setData('is_active', event.target.checked)}
+                />
+                Active
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={!!channelForm.data.is_default}
+                  onChange={(event) => channelForm.setData('is_default', event.target.checked)}
+                />
+                Set as default
+              </label>
+
+              {canManage && (
+                <div className="md:col-span-2 flex flex-wrap gap-2">
+                  <button type="submit" disabled={channelForm.processing} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white transition hover:bg-slate-800 disabled:opacity-60">
+                    {editingChannelId ? 'Update Channel' : 'Add Channel'}
+                  </button>
+                  {editingChannelId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingChannelId(null);
+                        channelForm.reset();
+                      }}
+                      className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
+              )}
+            </form>
+
+            <div className="mt-4 space-y-2">
+              {(channels || []).map((channel) => (
+                <div key={channel.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">
+                        {channel.name}{' '}
+                        {channel.is_default && (
+                          <span className="ml-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                            DEFAULT
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        key: {channel.channel_key} | phone_id: {channel.whatsapp_phone_id || '-'} | token: {channel.token_present ? 'saved' : 'missing'}
+                      </div>
+                    </div>
+                    {canManage && (
+                      <div className="flex flex-wrap gap-2">
+                        {!channel.is_default && (
+                          <button
+                            type="button"
+                            onClick={() => setDefaultChannel(channel.id)}
+                            className="rounded border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700"
+                          >
+                            Set Default
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => editChannel(channel)}
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteChannel(channel.id)}
+                          className="rounded border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {(!channels || channels.length === 0) && (
+                <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-sm text-slate-500">
+                  No WhatsApp channel added yet.
+                </div>
+              )}
+            </div>
           </Panel>
         </div>
 

@@ -3,11 +3,15 @@
 namespace App\Services;
 
 use App\Models\Contact;
+use App\Models\Conversation;
+use App\Models\ConversationMessage;
 use App\Models\FlowEdge;
 use App\Models\FlowExecution;
 use App\Models\FlowNode;
+use App\Models\MessageLog;
 use App\Models\ServiceBooking;
 use App\Models\ServiceTicket;
+use App\Models\WhatsAppChannel;
 use Illuminate\Support\Carbon;
 
 class UniversalFlowEngine
@@ -129,12 +133,15 @@ class UniversalFlowEngine
     private function handleMessageNode(FlowExecution $execution, FlowNode $node, array &$context): ?int
     {
         $text = (string) data_get($node->config, 'text', '');
+        $channel = $this->resolveExecutionChannel($execution, $context);
 
         if ($text !== '') {
+            $rendered = $this->parseVariables($text, $context);
             $result = app(WhatsAppService::class)->sendText(
                 $execution->contact_phone,
-                $this->parseVariables($text, $context),
-                $execution->tenant
+                $rendered,
+                $execution->tenant,
+                $channel
             );
 
             $context['last_outbound'] = [
@@ -154,6 +161,18 @@ class UniversalFlowEngine
                     'error' => $result['error'] ?? null,
                 ]);
             }
+
+            $this->storeOutboundConversationMessage(
+                $execution,
+                $node,
+                $rendered,
+                'text',
+                [
+                    'source' => 'flow',
+                    'node_type' => 'message',
+                ],
+                $result
+            );
         }
 
         return $node->next_node_id;
@@ -162,6 +181,7 @@ class UniversalFlowEngine
     private function handleTemplateNode(FlowExecution $execution, FlowNode $node, array &$context): ?int
     {
         $templateName = (string) data_get($node->config, 'template_name', '');
+        $channel = $this->resolveExecutionChannel($execution, $context);
         if ($templateName === '') {
             $context['last_outbound'] = [
                 'type' => 'template',
@@ -189,6 +209,7 @@ class UniversalFlowEngine
             $templateName,
             $params,
             $execution->tenant,
+            $channel,
             $templateOptions
         );
 
@@ -207,6 +228,27 @@ class UniversalFlowEngine
             'node_id' => $node->id,
             'language_code' => $templateOptions['language'] ?: 'en',
         ];
+
+        $preview = (string) data_get($node->config, 'preview_text', '');
+        if ($preview === '') {
+            $preview = 'Template: ' . $templateName;
+        }
+        $preview = $this->parseVariables($preview, $context);
+
+        $this->storeOutboundConversationMessage(
+            $execution,
+            $node,
+            $preview,
+            'template',
+            [
+                'source' => 'flow',
+                'node_type' => 'template',
+                'template_name' => $templateName,
+                'template_language' => $templateOptions['language'] ?: 'en',
+                'template_params' => $params,
+            ],
+            $result
+        );
 
         return $node->next_node_id;
     }
@@ -907,6 +949,133 @@ class UniversalFlowEngine
         }
 
         return in_array($normalized, ['1', 'true', 'yes', 'y', 'on'], true);
+    }
+
+    private function storeOutboundConversationMessage(
+        FlowExecution $execution,
+        FlowNode $node,
+        string $body,
+        string $messageType,
+        array $extraMeta,
+        array $sendResult
+    ): void {
+        $phone = trim((string) $execution->contact_phone);
+        if ($phone === '') {
+            return;
+        }
+
+        $tenantId = (int) $execution->tenant_id;
+        if ($tenantId <= 0) {
+            return;
+        }
+        $channelId = $this->resolveExecutionChannelId($execution);
+
+        $contact = Contact::firstOrCreate(
+            [
+                'tenant_id' => $tenantId,
+                'phone' => $phone,
+            ],
+            [
+                'name' => null,
+                'meta' => [],
+            ]
+        );
+
+        $conversation = Conversation::firstOrCreate(
+            [
+                'tenant_id' => $tenantId,
+                'phone' => $phone,
+                'channel' => 'whatsapp',
+                'whatsapp_channel_id' => $channelId,
+            ],
+            [
+                'contact_id' => $contact->id,
+                'status' => 'open',
+                'unread_count' => 0,
+            ]
+        );
+
+        $deliveryStatus = ($sendResult['ok'] ?? false) ? 'sent' : 'failed';
+        $message = ConversationMessage::create([
+            'tenant_id' => $tenantId,
+            'conversation_id' => $conversation->id,
+            'contact_id' => $contact->id,
+            'phone' => $phone,
+            'direction' => 'outbound',
+            'message_type' => $messageType,
+            'whatsapp_channel_id' => $channelId,
+            'provider_message_id' => $sendResult['provider_message_id'] ?? null,
+            'delivery_status' => $deliveryStatus,
+            'delivery_error' => ($sendResult['ok'] ?? false) ? null : ($sendResult['error'] ?? 'Failed to send WhatsApp message.'),
+            'body' => $body,
+            'meta' => array_merge([
+                'source' => 'flow',
+                'flow_id' => $execution->flow_id,
+                'flow_execution_id' => $execution->id,
+                'node_id' => $node->id,
+                'wa_status' => $sendResult['status'] ?? null,
+                'wa_response' => $sendResult['body'] ?? null,
+                'channel_id' => $channelId,
+            ], $extraMeta),
+            'sent_at' => Carbon::now(),
+        ]);
+
+        $conversation->update([
+            'contact_id' => $conversation->contact_id ?: $contact->id,
+            'last_message_preview' => $message->body,
+            'last_message_at' => $message->created_at,
+        ]);
+
+        MessageLog::create([
+            'tenant_id' => $tenantId,
+            'phone' => $phone,
+            'message' => $body,
+            'direction' => 'outbound',
+        ]);
+    }
+
+    private function resolveExecutionChannelId(FlowExecution $execution): ?int
+    {
+        if ($execution->whatsapp_channel_id) {
+            return (int) $execution->whatsapp_channel_id;
+        }
+
+        $context = is_array($execution->context) ? $execution->context : [];
+        $fromContext = (int) data_get($context, 'channel_id', 0);
+        if ($fromContext > 0) {
+            return $fromContext;
+        }
+
+        return null;
+    }
+
+    private function resolveExecutionChannel(FlowExecution $execution, array &$context): ?WhatsAppChannel
+    {
+        $channelId = $this->resolveExecutionChannelId($execution);
+        if (!$channelId) {
+            return null;
+        }
+
+        $channel = WhatsAppChannel::where('tenant_id', $execution->tenant_id)->find($channelId);
+        if (!$channel) {
+            return null;
+        }
+
+        if (!(int) $execution->whatsapp_channel_id) {
+            $execution->update(['whatsapp_channel_id' => $channel->id]);
+        }
+
+        if (!data_get($context, 'channel_id')) {
+            $context['channel_id'] = $channel->id;
+        }
+        if (!data_get($context, 'channel_key')) {
+            $context['channel_key'] = $channel->channel_key;
+        }
+        if (!data_get($context, 'channel_phone_id')) {
+            $context['channel_phone_id'] = $channel->whatsapp_phone_id;
+        }
+
+        return $channel;
     }
 
     private function splitExpectedList(string $expected): array

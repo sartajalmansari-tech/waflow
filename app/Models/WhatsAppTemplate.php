@@ -15,16 +15,20 @@ class WhatsAppTemplate extends Model
         'language',
         'category',
         'status',
+        'meta_template_id',
         'components',
         'approved_at',
         'synced_at',
+        'last_synced_from_meta_at',
         'last_error',
+        'external_status_reason',
     ];
 
     protected $casts = [
         'components' => 'array',
         'approved_at' => 'datetime',
         'synced_at' => 'datetime',
+        'last_synced_from_meta_at' => 'datetime',
     ];
 
     public function tenant(): BelongsTo

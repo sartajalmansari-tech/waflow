@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\ConversationMessage;
 use App\Models\MessageLog;
 use App\Models\Tenant;
+use App\Models\WhatsAppChannel;
 use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,7 +21,7 @@ class InboxController extends Controller
     {
         $tenant = $this->tenant($request);
 
-        $conversations = Conversation::with('contact')
+        $conversations = Conversation::with('contact', 'whatsAppChannel')
             ->where('tenant_id', $tenant->id)
             ->orderByDesc('last_message_at')
             ->orderByDesc('updated_at')
@@ -28,6 +29,11 @@ class InboxController extends Controller
 
         $selectedConversationId = (int) $request->query('conversation');
         $selectedConversation = $conversations->firstWhere('id', $selectedConversationId) ?? $conversations->first();
+
+        if ($selectedConversation && (int) $selectedConversation->unread_count > 0) {
+            $selectedConversation->update(['unread_count' => 0]);
+            $selectedConversation->refresh();
+        }
 
         $messages = collect();
         if ($selectedConversation) {
@@ -43,10 +49,18 @@ class InboxController extends Controller
                 'phone' => $conversation->phone,
                 'status' => $conversation->status,
                 'channel' => $conversation->channel,
+                'whatsapp_channel_id' => $conversation->whatsapp_channel_id,
+                'whatsapp_channel' => $conversation->whatsAppChannel ? [
+                    'id' => $conversation->whatsAppChannel->id,
+                    'name' => $conversation->whatsAppChannel->name,
+                    'channel_key' => $conversation->whatsAppChannel->channel_key,
+                ] : null,
                 'assigned_to' => $conversation->assigned_to,
                 'last_message_preview' => $conversation->last_message_preview,
                 'last_message_at' => optional($conversation->last_message_at)->toDateTimeString(),
-                'unread_count' => $conversation->unread_count,
+                'unread_count' => $selectedConversation && $selectedConversation->id === $conversation->id
+                    ? 0
+                    : $conversation->unread_count,
                 'contact' => $conversation->contact ? [
                     'id' => $conversation->contact->id,
                     'name' => $conversation->contact->name,
@@ -61,8 +75,26 @@ class InboxController extends Controller
                 'delivery_status' => $message->delivery_status,
                 'delivery_error' => $message->delivery_error,
                 'body' => $message->body,
+                'provider_message_id' => $message->provider_message_id,
+                'read_at' => optional($message->read_at)->toDateTimeString(),
+                'sent_at' => optional($message->sent_at)->toDateTimeString(),
+                'source' => data_get($message->meta, 'source'),
+                'node_type' => data_get($message->meta, 'node_type'),
+                'template_name' => data_get($message->meta, 'template_name'),
                 'created_at' => optional($message->created_at)->toDateTimeString(),
             ])->values(),
+            'channels' => WhatsAppChannel::where('tenant_id', $tenant->id)
+                ->where('is_active', true)
+                ->orderByDesc('is_default')
+                ->orderBy('name')
+                ->get(['id', 'name', 'channel_key', 'is_default'])
+                ->map(fn (WhatsAppChannel $channel) => [
+                    'id' => $channel->id,
+                    'name' => $channel->name,
+                    'channel_key' => $channel->channel_key,
+                    'is_default' => (bool) $channel->is_default,
+                ])
+                ->values(),
         ]);
     }
 
@@ -73,6 +105,7 @@ class InboxController extends Controller
         $data = $request->validate([
             'phone' => 'required|string|max:30',
             'name' => 'nullable|string|max:255',
+            'whatsapp_channel_id' => 'nullable|integer',
         ]);
 
         $contact = Contact::firstOrCreate(
@@ -86,11 +119,14 @@ class InboxController extends Controller
             ]
         );
 
+        $channelId = $this->resolveChannelId($tenant, $data['whatsapp_channel_id'] ?? null);
+
         $conversation = Conversation::firstOrCreate(
             [
                 'tenant_id' => $tenant->id,
                 'phone' => $contact->phone,
                 'channel' => 'whatsapp',
+                'whatsapp_channel_id' => $channelId,
             ],
             [
                 'contact_id' => $contact->id,
@@ -120,10 +156,12 @@ class InboxController extends Controller
             'phone' => $conversation->phone,
             'direction' => 'outbound',
             'message_type' => 'text',
+            'whatsapp_channel_id' => $conversation->whatsapp_channel_id,
             'delivery_status' => 'queued',
             'body' => $data['body'],
             'meta' => [
                 'source' => 'inbox',
+                'channel_id' => $conversation->whatsapp_channel_id,
             ],
             'sent_at' => Carbon::now(),
         ]);
@@ -140,7 +178,13 @@ class InboxController extends Controller
             'direction' => 'outbound',
         ]);
 
-        $result = app(WhatsAppService::class)->sendText($conversation->phone, $message->body, $tenant);
+        $channel = $conversation->whatsAppChannel;
+        $result = app(WhatsAppService::class)->sendText(
+            $conversation->phone,
+            $message->body,
+            $tenant,
+            $channel
+        );
 
         $message->update([
             'provider_message_id' => $result['provider_message_id'] ?? null,
@@ -180,5 +224,24 @@ class InboxController extends Controller
     private function tenant(Request $request): Tenant
     {
         return $request->attributes->get('tenant');
+    }
+
+    private function resolveChannelId(Tenant $tenant, mixed $channelId): ?int
+    {
+        $id = (int) $channelId;
+        if ($id > 0) {
+            $exists = WhatsAppChannel::where('tenant_id', $tenant->id)
+                ->where('id', $id)
+                ->exists();
+            if ($exists) {
+                return $id;
+            }
+        }
+
+        $default = WhatsAppChannel::where('tenant_id', $tenant->id)
+            ->where('is_default', true)
+            ->value('id');
+
+        return $default ? (int) $default : null;
     }
 }
