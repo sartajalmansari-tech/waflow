@@ -93,33 +93,17 @@ class AuthController extends Controller
             $tenant->refresh();
         }
 
+        $email = (string) env('LOCAL_SUPER_ADMIN_EMAIL', 'superadmin@waflow.local');
+        $password = (string) env('LOCAL_SUPER_ADMIN_PASSWORD', 'SuperAdmin@12345');
+        $name = (string) env('LOCAL_SUPER_ADMIN_NAME', 'Super Admin');
+
         User::updateOrCreate(
-            ['email' => 'admin@waflow.test'],
+            ['email' => $email],
             [
                 'tenant_id' => null,
-                'name' => 'Platform Admin',
-                'password' => 'password',
+                'name' => $name,
+                'password' => $password,
                 'role' => 'platform_admin',
-            ]
-        );
-
-        User::updateOrCreate(
-            ['email' => 'owner@waflow.test'],
-            [
-                'tenant_id' => $tenant->id,
-                'name' => 'Test Owner',
-                'password' => 'password',
-                'role' => 'owner',
-            ]
-        );
-
-        User::updateOrCreate(
-            ['email' => 'agent@waflow.test'],
-            [
-                'tenant_id' => $tenant->id,
-                'name' => 'Test Agent',
-                'password' => 'password',
-                'role' => 'agent',
             ]
         );
     }

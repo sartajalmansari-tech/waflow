@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\User;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -74,3 +75,43 @@ Artisan::command('app:clean-data {--tenant-id=} {--force}', function () {
 
     $this->info("Runtime data cleaned for {$scope}.");
 })->purpose('Clean runtime SaaS data while keeping tenant settings and users.');
+
+Artisan::command('app:create-super-admin {email?} {password?} {--name=Super Admin} {--force-reset}', function () {
+    $email = trim((string) ($this->argument('email') ?: env('LOCAL_SUPER_ADMIN_EMAIL', 'superadmin@waflow.local')));
+    $password = (string) ($this->argument('password') ?: env('LOCAL_SUPER_ADMIN_PASSWORD', 'SuperAdmin@12345'));
+    $name = trim((string) $this->option('name')) ?: 'Super Admin';
+
+    if ($email === '' || !str_contains($email, '@')) {
+        $this->error('Please provide a valid email.');
+        return;
+    }
+
+    if (strlen($password) < 8) {
+        $this->error('Password must be at least 8 characters.');
+        return;
+    }
+
+    DB::transaction(function () use ($email, $password, $name) {
+        if ($this->option('force-reset')) {
+            User::query()->where('email', '!=', $email)->delete();
+            DB::table('sessions')->delete();
+        }
+
+        User::updateOrCreate(
+            ['email' => $email],
+            [
+                'tenant_id' => null,
+                'name' => $name,
+                'password' => $password,
+                'role' => 'platform_admin',
+            ]
+        );
+    });
+
+    $this->info('Super admin ready.');
+    $this->line('Email: ' . $email);
+    $this->line('Role: platform_admin');
+    if ($this->option('force-reset')) {
+        $this->line('Other users removed: yes');
+    }
+})->purpose('Create or reset a single platform super admin user.');
