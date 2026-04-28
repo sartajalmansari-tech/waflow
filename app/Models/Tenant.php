@@ -87,4 +87,19 @@ class Tenant extends Model
     {
         return $this->hasMany(FlowTrigger::class);
     }
+
+    public function serviceTickets(): HasMany
+    {
+        return $this->hasMany(ServiceTicket::class);
+    }
+
+    public function technicians(): HasMany
+    {
+        return $this->hasMany(Technician::class);
+    }
+
+    public function serviceBookings(): HasMany
+    {
+        return $this->hasMany(ServiceBooking::class);
+    }
 }

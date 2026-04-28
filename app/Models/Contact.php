@@ -36,4 +36,9 @@ class Contact extends Model
     {
         return $this->hasMany(Conversation::class);
     }
+
+    public function serviceTickets(): HasMany
+    {
+        return $this->hasMany(ServiceTicket::class);
+    }
 }

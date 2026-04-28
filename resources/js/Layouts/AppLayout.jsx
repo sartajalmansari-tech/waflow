@@ -36,6 +36,7 @@ const NAVIGATION = [
     items: [
       { href: '/dashboard', label: 'Dashboard', icon: Squares2X2Icon, permission: 'dashboard.view' },
       { href: '/flows', label: 'Flows', icon: ArrowsRightLeftIcon, permission: 'flows.view' },
+      { href: '/events', label: 'Events', icon: ChatBubbleLeftRightIcon, permission: 'flows.view' },
       { href: '/flow-builder', label: 'Builder', icon: RectangleGroupIcon, permission: 'flows.view' },
       { href: '/contacts', label: 'Contacts', icon: UsersIcon, permission: 'contacts.view' },
       { href: '/templates', label: 'Templates', icon: DocumentTextIcon, permission: 'templates.view' },

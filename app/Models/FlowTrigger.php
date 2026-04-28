@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class FlowTrigger extends Model
 {
+    public $timestamps = false;
+
     protected $fillable = [
         'tenant_id',
         'event_name',

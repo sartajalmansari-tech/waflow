@@ -29,13 +29,21 @@ class WebhookController extends Controller
         }
 
         $phone = (string) data_get($entry, 'from', '');
+        $messageType = (string) data_get($entry, 'type', 'text');
         $message = trim((string) (
             data_get($entry, 'text.body')
             ?? data_get($entry, 'button.text')
             ?? data_get($entry, 'interactive.button_reply.title')
             ?? data_get($entry, 'interactive.list_reply.title')
+            ?? data_get($entry, 'interactive.nfm_reply.response_json')
             ?? ''
         ));
+        $buttonPayload = (string) (
+            data_get($entry, 'interactive.button_reply.id')
+            ?? data_get($entry, 'interactive.list_reply.id')
+            ?? data_get($entry, 'button.payload')
+            ?? ''
+        );
 
         if ($phone === '') {
             return response()->json(['status' => 'no phone']);
@@ -78,10 +86,14 @@ class WebhookController extends Controller
             'contact_id' => $contact->id,
             'phone' => $phone,
             'direction' => 'inbound',
-            'message_type' => 'text',
+            'message_type' => $messageType ?: 'text',
             'delivery_status' => 'received',
             'body' => $message,
-            'meta' => [],
+            'meta' => [
+                'wa_message_type' => $messageType,
+                'button_payload' => $buttonPayload !== '' ? $buttonPayload : null,
+                'raw' => $entry,
+            ],
         ]);
 
         $conversation->update([
@@ -97,51 +109,84 @@ class WebhookController extends Controller
             ->first();
 
         $isNewExecution = false;
+        $startedFromInboundTrigger = false;
 
         if (!$execution) {
-            $flow = Flow::where('tenant_id', $tenant->id)
-                ->where('is_active', 1)
-                ->latest('id')
-                ->first();
+            $eventPayload = [
+                'phone' => $phone,
+                'message' => $message,
+                'type' => $messageType,
+                'button_payload' => $buttonPayload !== '' ? $buttonPayload : null,
+            ];
 
-            if (!$flow) {
-                \Log::warning('No active flow found for inbound WhatsApp message', [
-                    'tenant_id' => $tenant->id,
-                    'phone' => $phone,
-                ]);
+            $triggerExecutions = app(\App\Services\TriggerService::class)
+                ->startByEvent($tenant->id, 'whatsapp_inbound', $eventPayload, false);
 
-                return response()->json(['status' => 'no active flow']);
-            }
+            if (count($triggerExecutions) > 0) {
+                $execution = $triggerExecutions[0];
+                $isNewExecution = true;
+                $startedFromInboundTrigger = true;
+            } else {
+                if (!$this->useAutoLatestFlowFallback($tenant)) {
+                    return response()->json(['status' => 'free_chat']);
+                }
 
-            $startNode = FlowNode::where('flow_id', $flow->id)
-                ->where('type', 'start')
-                ->first();
+                $flow = Flow::where('tenant_id', $tenant->id)
+                    ->where('is_active', 1)
+                    ->latest('id')
+                    ->first();
 
-            if (!$startNode) {
-                \Log::warning('No start node found for active flow', [
-                    'tenant_id' => $tenant->id,
-                    'phone' => $phone,
+                if (!$flow) {
+                    \Log::warning('No active flow found for inbound WhatsApp message', [
+                        'tenant_id' => $tenant->id,
+                        'phone' => $phone,
+                    ]);
+
+                    return response()->json(['status' => 'free_chat']);
+                }
+
+                $startNode = FlowNode::where('flow_id', $flow->id)
+                    ->where('type', 'start')
+                    ->first();
+
+                if (!$startNode) {
+                    \Log::warning('No start node found for active flow', [
+                        'tenant_id' => $tenant->id,
+                        'phone' => $phone,
+                        'flow_id' => $flow->id,
+                    ]);
+
+                    return response()->json(['status' => 'free_chat']);
+                }
+
+                $execution = FlowExecution::create([
                     'flow_id' => $flow->id,
+                    'tenant_id' => $tenant->id,
+                    'contact_phone' => $phone,
+                    'current_node_id' => $startNode->id,
+                    'status' => 'running',
+                    'context' => [],
                 ]);
 
-                return response()->json(['status' => 'no start node']);
+                $isNewExecution = true;
             }
+        }
 
-            $execution = FlowExecution::create([
-                'flow_id' => $flow->id,
-                'tenant_id' => $tenant->id,
-                'contact_phone' => $phone,
-                'current_node_id' => $startNode->id,
-                'status' => 'running',
-                'context' => [],
-            ]);
-
-            $isNewExecution = true;
+        if ($startedFromInboundTrigger) {
+            return response()->json(['status' => 'received']);
         }
 
         app(UniversalFlowEngine::class)->run(
             $execution->id,
-            $isNewExecution ? null : ($message !== '' ? $message : null)
+            $isNewExecution ? null : (($message !== '' || $buttonPayload !== '') ? [
+                'raw' => $message,
+                'text' => $message,
+                'type' => $messageType ?: 'text',
+                'payload' => [
+                    'button_payload' => $buttonPayload !== '' ? $buttonPayload : null,
+                    'entry' => $entry,
+                ],
+            ] : null)
         );
 
         return response()->json(['status' => 'received']);
@@ -162,5 +207,12 @@ class WebhookController extends Controller
     private function tenant(Request $request): Tenant
     {
         return $request->attributes->get('tenant');
+    }
+
+    private function useAutoLatestFlowFallback(Tenant $tenant): bool
+    {
+        $fallback = (string) data_get($tenant->settings, 'inbound_fallback', 'free_chat');
+
+        return $fallback === 'auto_latest_flow';
     }
 }

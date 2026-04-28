@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MessageLog;
 use App\Models\Tenant;
+use App\Services\WhatsAppService;
 use App\Support\TenantApiKeys;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -62,6 +63,11 @@ class SettingsController extends Controller
             'endpoints' => [
                 'events' => url('/api/events'),
                 'whatsapp_webhook' => url('/api/webhook/whatsapp'),
+                'whatsapp_verify' => url('/settings/messaging/verify'),
+                'service_ticket_create' => url('/api/service-desk/tickets'),
+                'service_slots' => url('/api/service-desk/slots'),
+                'technician_response' => url('/api/service-desk/technician-response'),
+                'complete_with_otp' => url('/api/service-desk/complete-with-otp'),
             ],
         ]);
     }
@@ -137,6 +143,26 @@ class SettingsController extends Controller
         return back()
             ->with('success', 'New API key generated. Copy it now; it will not be shown again.')
             ->with('api_key', $key['plain']);
+    }
+
+    public function verifyMessaging(Request $request, WhatsAppService $whatsApp): RedirectResponse
+    {
+        $tenant = $this->tenant($request);
+        $result = $whatsApp->verifyCredentials($tenant);
+
+        if (!($result['ok'] ?? false)) {
+            return back()->withErrors([
+                'whatsapp_verify' => $result['message'] ?? 'Unable to verify WhatsApp credentials.',
+            ]);
+        }
+
+        $summary = collect([
+            'Phone ID: ' . ($result['phone_id'] ?? '-'),
+            'Display Number: ' . ($result['display_phone_number'] ?? '-'),
+            'Verified Name: ' . ($result['verified_name'] ?? '-'),
+        ])->implode(' | ');
+
+        return back()->with('success', 'WhatsApp verified successfully. ' . $summary);
     }
 
     private function tenant(Request $request): Tenant

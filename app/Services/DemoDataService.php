@@ -8,6 +8,8 @@ use App\Models\ConversationMessage;
 use App\Models\Flow;
 use App\Models\FlowEdge;
 use App\Models\FlowNode;
+use App\Models\FlowTrigger;
+use App\Models\Technician;
 use App\Models\Tag;
 use App\Models\Tenant;
 use App\Models\WhatsAppTemplate;
@@ -187,10 +189,53 @@ class DemoDataService
                 ]
             );
 
+            Technician::updateOrCreate(
+                [
+                    'tenant_id' => $tenant->id,
+                    'phone' => '919900000001',
+                ],
+                [
+                    'name' => 'Tech Mumbai 1',
+                    'email' => 'tech1@waflow.test',
+                    'city' => 'Mumbai',
+                    'state' => 'Maharashtra',
+                    'status' => 'active',
+                    'skills' => ['installation', 'service'],
+                ]
+            );
+
+            Technician::updateOrCreate(
+                [
+                    'tenant_id' => $tenant->id,
+                    'phone' => '919900000002',
+                ],
+                [
+                    'name' => 'Tech Mumbai 2',
+                    'email' => 'tech2@waflow.test',
+                    'city' => 'Mumbai',
+                    'state' => 'Maharashtra',
+                    'status' => 'active',
+                    'skills' => ['installation'],
+                ]
+            );
+
+            $powermaxFlow = app(PowermaxFlowBlueprintService::class)->install($tenant);
+            FlowTrigger::updateOrCreate(
+                [
+                    'tenant_id' => $tenant->id,
+                    'event_name' => 'powermax_support_event',
+                    'flow_id' => $powermaxFlow->id,
+                ],
+                [
+                    'conditions' => [],
+                ]
+            );
+
             return [
                 'contact_id' => $contact->id,
                 'flow_id' => $flow->id,
                 'conversation_id' => $conversation->id,
+                'powermax_flow_id' => $powermaxFlow->id,
             ];
         });
     }

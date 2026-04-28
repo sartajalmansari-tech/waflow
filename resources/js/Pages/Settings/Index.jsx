@@ -140,6 +140,10 @@ export default function SettingsIndex({ tenantSettings, usage, endpoints }) {
     router.post('/test-data/install', {}, { preserveScroll: true });
   };
 
+  const verifyMessaging = () => {
+    router.post('/settings/messaging/verify', {}, { preserveScroll: true });
+  };
+
   return (
     <AppLayout title="Workspace Settings" subtitle="Tenant profile, WhatsApp channel, API access, and test data">
       <Head title="Settings" />
@@ -192,7 +196,20 @@ export default function SettingsIndex({ tenantSettings, usage, endpoints }) {
             </form>
           </Panel>
 
-          <Panel icon={ChatBubbleLeftRightIcon} title="WhatsApp Channel">
+          <Panel
+            icon={ChatBubbleLeftRightIcon}
+            title="WhatsApp Channel"
+            actions={canManage && (
+              <button
+                type="button"
+                onClick={verifyMessaging}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+              >
+                <ServerStackIcon className="h-4 w-4" />
+                Verify
+              </button>
+            )}
+          >
             <form onSubmit={saveMessaging} className="grid gap-4 md:grid-cols-2">
               <Field label="Business Account ID">
                 <TextInput disabled={!canManage} value={messagingForm.data.whatsapp_business_account_id} onChange={(event) => messagingForm.setData('whatsapp_business_account_id', event.target.value)} />
@@ -244,6 +261,26 @@ export default function SettingsIndex({ tenantSettings, usage, endpoints }) {
               <div>
                 <div className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Webhook Endpoint</div>
                 <div className="break-all rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-700">{endpoints?.whatsapp_webhook || '-'}</div>
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Verify Endpoint</div>
+                <div className="break-all rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-700">{endpoints?.whatsapp_verify || '-'}</div>
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Ticket Create API</div>
+                <div className="break-all rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-700">{endpoints?.service_ticket_create || '-'}</div>
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Slots API</div>
+                <div className="break-all rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-700">{endpoints?.service_slots || '-'}</div>
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Technician Response API</div>
+                <div className="break-all rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-700">{endpoints?.technician_response || '-'}</div>
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Complete with OTP API</div>
+                <div className="break-all rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-700">{endpoints?.complete_with_otp || '-'}</div>
               </div>
             </div>
           </Panel>

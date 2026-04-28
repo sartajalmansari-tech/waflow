@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\EventController;
 use App\Http\Controllers\FlowController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\SettingsController;
@@ -35,6 +36,21 @@ Route::middleware('auth')->group(function () {
     Route::get('/flows', [FlowController::class, 'index'])
         ->middleware('role:flows.view')
         ->name('flows.index');
+    Route::get('/events', [EventController::class, 'index'])
+        ->middleware('role:flows.view')
+        ->name('events.index');
+    Route::post('/events/triggers', [EventController::class, 'store'])
+        ->middleware('role:flows.manage')
+        ->name('events.triggers.store');
+    Route::put('/events/triggers/{trigger}', [EventController::class, 'update'])
+        ->middleware('role:flows.manage')
+        ->name('events.triggers.update');
+    Route::delete('/events/triggers/{trigger}', [EventController::class, 'destroy'])
+        ->middleware('role:flows.manage')
+        ->name('events.triggers.destroy');
+    Route::put('/events/behavior', [EventController::class, 'updateBehavior'])
+        ->middleware('role:flows.manage')
+        ->name('events.behavior.update');
     Route::post('/flows', [FlowController::class, 'createDraft'])
         ->middleware('role:flows.manage')
         ->name('flows.create');
@@ -121,6 +137,9 @@ Route::middleware('auth')->group(function () {
     Route::put('/settings/messaging', [SettingsController::class, 'updateMessaging'])
         ->middleware('role:settings.manage')
         ->name('settings.messaging.update');
+    Route::post('/settings/messaging/verify', [SettingsController::class, 'verifyMessaging'])
+        ->middleware('role:settings.manage')
+        ->name('settings.messaging.verify');
     Route::post('/settings/api-key/regenerate', [SettingsController::class, 'regenerateApiKey'])
         ->middleware('role:settings.manage')
         ->name('settings.api-key.regenerate');

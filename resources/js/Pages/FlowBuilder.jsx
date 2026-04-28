@@ -15,13 +15,61 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 
-const FLOW_TYPES = ['start', 'message', 'input', 'condition'];
-const OPERATORS = ['=', '!=', 'contains', '>', '<', '>=', '<='];
+const FLOW_TYPES = [
+  'start',
+  'message',
+  'template',
+  'api_request',
+  'input',
+  'form',
+  'action',
+  'condition',
+];
+const OPERATORS = [
+  '=',
+  '!=',
+  'contains',
+  'starts_with',
+  'ends_with',
+  'in',
+  'not_in',
+  'regex',
+  '>',
+  '<',
+  '>=',
+  '<=',
+  'exists',
+  'not_exists',
+  'empty',
+  'not_empty',
+];
+const GENERIC_ACTION_TYPES = [
+  'set_context',
+  'copy_context',
+  'clear_context',
+  'parse_json',
+  'update_contact',
+  'noop',
+];
+const SERVICE_ACTION_TYPES = [
+  'create_ticket',
+  'lookup_ticket',
+  'available_slots',
+  'book_slot',
+  'reschedule_slot',
+  'issue_service_otp',
+  'complete_with_otp',
+];
+const ACTION_TYPES = [...GENERIC_ACTION_TYPES, ...SERVICE_ACTION_TYPES];
 
 const TYPE_META = {
   start: { label: 'Start', accent: '#0b8f6a' },
   message: { label: 'Message', accent: '#147cb8' },
+  template: { label: 'Template', accent: '#5b21b6' },
+  api_request: { label: 'API Request', accent: '#be123c' },
   input: { label: 'Input', accent: '#d97706' },
+  form: { label: 'Form Input', accent: '#0f766e' },
+  action: { label: 'Action', accent: '#b45309' },
   condition: { label: 'Condition', accent: '#b54708' },
 };
 
@@ -39,8 +87,65 @@ function normalizeNodeConfig(flowType, config = {}) {
     return { text: base.text ?? 'Type your message here' };
   }
 
+  if (flowType === 'template') {
+    return {
+      template_name: base.template_name ?? '',
+      language_code: base.language_code ?? 'en',
+      params: base.params ?? [],
+      components: base.components ?? '',
+    };
+  }
+
+  if (flowType === 'api_request') {
+    return {
+      method: base.method ?? 'POST',
+      url: base.url ?? '',
+      headers: base.headers ?? { 'Content-Type': 'application/json' },
+      body: base.body ?? {},
+      store_as: base.store_as ?? 'api_response',
+    };
+  }
+
   if (flowType === 'input') {
-    return { key: base.key ?? 'reply' };
+    return {
+      key: base.key ?? 'reply',
+      value_source: base.value_source ?? 'text',
+      value_path: base.value_path ?? 'payload.button_payload',
+      normalize: base.normalize ?? true,
+    };
+  }
+
+  if (flowType === 'form') {
+    return {
+      key: base.key ?? 'form',
+      fields: base.fields ?? ['name', 'email', 'city'],
+    };
+  }
+
+  if (flowType === 'action') {
+    return {
+      action: base.action ?? 'set_context',
+      source_key: base.source_key ?? 'form',
+      store_key: base.store_key ?? 'result',
+      ticket_number_key: base.ticket_number_key ?? 'ticket_number',
+      ticket_key: base.ticket_key ?? 'ticket',
+      slot_key: base.slot_key ?? 'preferred_slot',
+      booking_type: base.booking_type ?? 'free_video',
+      booking_key: base.booking_key ?? 'booking',
+      otp_key: base.otp_key ?? 'service_otp',
+      confirm_key: base.confirm_key ?? 'customer_confirmed',
+      days: base.days ?? 10,
+      values: base.values ?? {},
+      from_key: base.from_key ?? '',
+      to_key: base.to_key ?? '',
+      keys: base.keys ?? [],
+      target_key: base.target_key ?? 'parsed_json',
+      fallback_raw: base.fallback_raw ?? true,
+      name_key: base.name_key ?? 'name',
+      phone_key: base.phone_key ?? '',
+      meta_key: base.meta_key ?? 'form',
+      merge_meta: base.merge_meta ?? true,
+    };
   }
 
   if (flowType === 'condition') {
@@ -210,7 +315,15 @@ function FlowNodeCard({ data, selected }) {
         }}
       >
         {flowType === 'message' && (data?.config?.text || 'No text set')}
+        {flowType === 'template' &&
+          (data?.config?.template_name
+            ? `Template: ${data.config.template_name}`
+            : 'Template not selected')}
+        {flowType === 'api_request' &&
+          `${data?.config?.method || 'POST'} ${data?.config?.url || 'URL missing'}`}
         {flowType === 'input' && `Stores in: ${data?.config?.key || 'reply'}`}
+        {flowType === 'form' && `Form key: ${data?.config?.key || 'form'}`}
+        {flowType === 'action' && `Action: ${data?.config?.action || 'set_context'}`}
         {flowType === 'condition' && `Checks: ${data?.config?.key || 'reply'}`}
         {flowType === 'start' && 'Flow entry point'}
       </div>
@@ -601,7 +714,191 @@ function BuilderCanvas({ initialFlow }) {
               </>
             )}
 
+            {selectedNode.data.flowType === 'template' && (
+              <>
+                <label className="builder-label">Template Name</label>
+                <input
+                  className="builder-input"
+                  type="text"
+                  value={selectedNode.data.config.template_name || ''}
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          template_name: event.target.value,
+                        },
+                      },
+                    }))
+                  }
+                />
+
+                <label className="builder-label">Language Code</label>
+                <input
+                  className="builder-input"
+                  type="text"
+                  value={selectedNode.data.config.language_code || 'en'}
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          language_code: event.target.value,
+                        },
+                      },
+                    }))
+                  }
+                />
+
+                <label className="builder-label">Template Params (| separated)</label>
+                <input
+                  className="builder-input"
+                  type="text"
+                  value={
+                    Array.isArray(selectedNode.data.config.params)
+                      ? selectedNode.data.config.params.join('|')
+                      : selectedNode.data.config.params || ''
+                  }
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          params: event.target.value
+                            .split('|')
+                            .map((item) => item.trim())
+                            .filter(Boolean),
+                        },
+                      },
+                    }))
+                  }
+                />
+
+                <label className="builder-label">Template Components JSON (optional)</label>
+                <textarea
+                  className="builder-textarea"
+                  value={
+                    typeof selectedNode.data.config.components === 'string'
+                      ? selectedNode.data.config.components
+                      : JSON.stringify(selectedNode.data.config.components || [], null, 2)
+                  }
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          components: event.target.value,
+                        },
+                      },
+                    }))
+                  }
+                />
+              </>
+            )}
+
+            {selectedNode.data.flowType === 'api_request' && (
+              <>
+                <label className="builder-label">Method</label>
+                <select
+                  className="builder-input"
+                  value={selectedNode.data.config.method || 'POST'}
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          method: event.target.value,
+                        },
+                      },
+                    }))
+                  }
+                >
+                  {['POST', 'GET', 'PUT', 'PATCH', 'DELETE'].map((method) => (
+                    <option key={method} value={method}>
+                      {method}
+                    </option>
+                  ))}
+                </select>
+
+                <label className="builder-label">URL</label>
+                <input
+                  className="builder-input"
+                  type="text"
+                  value={selectedNode.data.config.url || ''}
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          url: event.target.value,
+                        },
+                      },
+                    }))
+                  }
+                />
+
+                <label className="builder-label">Store Response In</label>
+                <input
+                  className="builder-input"
+                  type="text"
+                  value={selectedNode.data.config.store_as || 'api_response'}
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          store_as: event.target.value,
+                        },
+                      },
+                    }))
+                  }
+                />
+
+                <label className="builder-label">JSON Body</label>
+                <textarea
+                  className="builder-textarea"
+                  value={JSON.stringify(selectedNode.data.config.body || {}, null, 2)}
+                  onChange={(event) =>
+                    updateSelectedNode((node) => {
+                      let parsed = node.data.config.body || {};
+                      try {
+                        parsed = JSON.parse(event.target.value || '{}');
+                      } catch {
+                        // Ignore parse until valid JSON is entered.
+                      }
+
+                      return {
+                        ...node,
+                        data: {
+                          ...node.data,
+                          config: {
+                            ...node.data.config,
+                            body: parsed,
+                          },
+                        },
+                      };
+                    })
+                  }
+                />
+              </>
+            )}
+
             {(selectedNode.data.flowType === 'input' ||
+              selectedNode.data.flowType === 'form' ||
               selectedNode.data.flowType === 'condition') && (
               <>
                 <label className="builder-label">Context Key</label>
@@ -624,6 +921,563 @@ function BuilderCanvas({ initialFlow }) {
                 />
               </>
             )}
+
+            {selectedNode.data.flowType === 'input' && (
+              <>
+                <label className="builder-label">Value Source</label>
+                <select
+                  className="builder-input"
+                  value={selectedNode.data.config.value_source || 'text'}
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          value_source: event.target.value,
+                        },
+                      },
+                    }))
+                  }
+                >
+                  {['text', 'raw', 'button_payload', 'path', 'type'].map((source) => (
+                    <option key={source} value={source}>
+                      {source}
+                    </option>
+                  ))}
+                </select>
+
+                <label className="builder-label">Value Path (if source = path)</label>
+                <input
+                  className="builder-input"
+                  type="text"
+                  value={selectedNode.data.config.value_path || ''}
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          value_path: event.target.value,
+                        },
+                      },
+                    }))
+                  }
+                />
+
+                <label className="builder-label">Normalize Lowercase</label>
+                <select
+                  className="builder-input"
+                  value={selectedNode.data.config.normalize ? 'true' : 'false'}
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          normalize: event.target.value === 'true',
+                        },
+                      },
+                    }))
+                  }
+                >
+                  <option value="true">true</option>
+                  <option value="false">false</option>
+                </select>
+              </>
+            )}
+
+            {selectedNode.data.flowType === 'form' && (
+              <>
+                <label className="builder-label">Fields (comma separated)</label>
+                <input
+                  className="builder-input"
+                  type="text"
+                  value={
+                    Array.isArray(selectedNode.data.config.fields)
+                      ? selectedNode.data.config.fields.join(',')
+                      : selectedNode.data.config.fields || ''
+                  }
+                  onChange={(event) =>
+                    updateSelectedNode((node) => ({
+                      ...node,
+                      data: {
+                        ...node.data,
+                        config: {
+                          ...node.data.config,
+                          fields: event.target.value
+                            .split(',')
+                            .map((item) => item.trim())
+                            .filter(Boolean),
+                        },
+                      },
+                    }))
+                  }
+                />
+              </>
+            )}
+
+            {selectedNode.data.flowType === 'action' &&
+              (() => {
+                const actionType = selectedNode.data.config.action || 'set_context';
+
+                return (
+                  <>
+                    <label className="builder-label">Action</label>
+                    <select
+                      className="builder-input"
+                      value={actionType}
+                      onChange={(event) =>
+                        updateSelectedNode((node) => ({
+                          ...node,
+                          data: {
+                            ...node.data,
+                            config: normalizeNodeConfig('action', {
+                              ...node.data.config,
+                              action: event.target.value,
+                            }),
+                          },
+                        }))
+                      }
+                    >
+                      {ACTION_TYPES.map((action) => (
+                        <option key={action} value={action}>
+                          {action}
+                        </option>
+                      ))}
+                    </select>
+
+                    <label className="builder-label">Store Key</label>
+                    <input
+                      className="builder-input"
+                      type="text"
+                      value={selectedNode.data.config.store_key || ''}
+                      onChange={(event) =>
+                        updateSelectedNode((node) => ({
+                          ...node,
+                          data: {
+                            ...node.data,
+                            config: {
+                              ...node.data.config,
+                              store_key: event.target.value,
+                            },
+                          },
+                        }))
+                      }
+                    />
+
+                    {actionType === 'set_context' && (
+                      <>
+                        <label className="builder-label">Values JSON</label>
+                        <textarea
+                          className="builder-textarea"
+                          value={JSON.stringify(selectedNode.data.config.values || {}, null, 2)}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => {
+                              let parsed = node.data.config.values || {};
+                              try {
+                                parsed = JSON.parse(event.target.value || '{}');
+                              } catch {
+                                // Ignore parse until valid JSON is entered.
+                              }
+
+                              return {
+                                ...node,
+                                data: {
+                                  ...node.data,
+                                  config: {
+                                    ...node.data.config,
+                                    values: parsed,
+                                  },
+                                },
+                              };
+                            })
+                          }
+                        />
+                      </>
+                    )}
+
+                    {actionType === 'copy_context' && (
+                      <>
+                        <label className="builder-label">From Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.from_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  from_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+
+                        <label className="builder-label">To Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.to_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  to_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+                      </>
+                    )}
+
+                    {actionType === 'clear_context' && (
+                      <>
+                        <label className="builder-label">Keys (comma separated)</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={
+                            Array.isArray(selectedNode.data.config.keys)
+                              ? selectedNode.data.config.keys.join(',')
+                              : selectedNode.data.config.keys || ''
+                          }
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  keys: event.target.value
+                                    .split(',')
+                                    .map((item) => item.trim())
+                                    .filter(Boolean),
+                                },
+                              },
+                            }))
+                          }
+                        />
+                      </>
+                    )}
+
+                    {actionType === 'parse_json' && (
+                      <>
+                        <label className="builder-label">Source Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.source_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  source_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+
+                        <label className="builder-label">Target Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.target_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  target_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+                      </>
+                    )}
+
+                    {actionType === 'update_contact' && (
+                      <>
+                        <label className="builder-label">Name Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.name_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  name_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+
+                        <label className="builder-label">Phone Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.phone_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  phone_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+
+                        <label className="builder-label">Meta Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.meta_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  meta_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+                      </>
+                    )}
+
+                    {actionType === 'create_ticket' && (
+                      <>
+                        <label className="builder-label">Source Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.source_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  source_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+                      </>
+                    )}
+
+                    {actionType === 'lookup_ticket' && (
+                      <>
+                        <label className="builder-label">Ticket Number Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.ticket_number_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  ticket_number_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+                      </>
+                    )}
+
+                    {(actionType === 'book_slot' || actionType === 'reschedule_slot') && (
+                      <>
+                        <label className="builder-label">Ticket Object Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.ticket_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  ticket_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+
+                        <label className="builder-label">Slot Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.slot_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  slot_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+
+                        <label className="builder-label">Booking Type</label>
+                        <select
+                          className="builder-input"
+                          value={selectedNode.data.config.booking_type || 'free_video'}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  booking_type: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        >
+                          {['free_video', 'paid_on_site'].map((type) => (
+                            <option key={type} value={type}>
+                              {type}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
+
+                    {actionType === 'available_slots' && (
+                      <>
+                        <label className="builder-label">Available Slots Days</label>
+                        <input
+                          className="builder-input"
+                          type="number"
+                          min="1"
+                          value={selectedNode.data.config.days || 10}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  days: Number(event.target.value || 10),
+                                },
+                              },
+                            }))
+                          }
+                        />
+                      </>
+                    )}
+
+                    {(actionType === 'issue_service_otp' || actionType === 'complete_with_otp') && (
+                      <>
+                        <label className="builder-label">Booking Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.booking_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  booking_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+                      </>
+                    )}
+
+                    {actionType === 'complete_with_otp' && (
+                      <>
+                        <label className="builder-label">OTP Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.otp_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  otp_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+
+                        <label className="builder-label">Customer Confirm Key</label>
+                        <input
+                          className="builder-input"
+                          type="text"
+                          value={selectedNode.data.config.confirm_key || ''}
+                          onChange={(event) =>
+                            updateSelectedNode((node) => ({
+                              ...node,
+                              data: {
+                                ...node.data,
+                                config: {
+                                  ...node.data.config,
+                                  confirm_key: event.target.value,
+                                },
+                              },
+                            }))
+                          }
+                        />
+                      </>
+                    )}
+                  </>
+                );
+              })()}
           </div>
         )}
 
